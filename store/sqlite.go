@@ -584,6 +584,30 @@ func (s *SQLiteStore) UpsertTag(ctx context.Context, name string) (Tag, error) {
 	return t, err
 }
 
+// ListTagsByUsage returns tags ordered by how many videos carry them,
+// most-used first, with name as the tiebreaker so the order is stable.
+func (s *SQLiteStore) ListTagsByUsage(ctx context.Context) ([]Tag, error) {
+	rows, err := s.conn.QueryContext(ctx, `
+		SELECT t.id, t.name FROM tags t
+		LEFT JOIN video_tags vt ON vt.tag_id = t.id
+		GROUP BY t.id
+		ORDER BY COUNT(vt.video_id) DESC, t.name ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tags []Tag
+	for rows.Next() {
+		var t Tag
+		if err := rows.Scan(&t.ID, &t.Name); err != nil {
+			return nil, err
+		}
+		tags = append(tags, t)
+	}
+	return tags, rows.Err()
+}
+
 func (s *SQLiteStore) ListTags(ctx context.Context) ([]Tag, error) {
 	rows, err := s.conn.QueryContext(ctx, `SELECT id, name FROM tags ORDER BY name`)
 	if err != nil {

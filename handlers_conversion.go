@@ -57,6 +57,37 @@ func (s *server) handleConvertStart(w http.ResponseWriter, r *http.Request) {
 	outName := freeOutputName(dir, stem, "", f.Ext)
 	dst := filepath.Join(dir, outName)
 
+	dirID := video.DirectoryID
+	jobID := s.startFFmpegJob(func(send func(string)) (string, error) {
+		totalSecs := metadata.ReadDuration(src)
+		if err := transcode.ConvertProgress(context.Background(), src, dst, f, quality, totalSecs, send); err != nil {
+			if rmErr := os.Remove(dst); rmErr != nil && !os.IsNotExist(rmErr) {
+				slog.Warn("convert: remove failed output", "path", dst, "err", rmErr)
+			}
+			return "", err
+		}
+		if d, err := s.store.GetDirectory(context.Background(), dirID); err == nil {
+			s.startSyncDir(d)
+		}
+		return outName, nil
+	})
+
+	render(w, "convert_progress.html", convertProgressView{jobID, video.ID, outName})
+}
+
+// convertProgressView is the template data for convert_progress.html, which
+// subscribes to /videos/{VideoID}/convert/events/{JobID} via SSE.
+type convertProgressView struct {
+	JobID   string
+	VideoID int64
+	OutName string
+}
+
+// startFFmpegJob registers a convertJob and runs work in a background
+// goroutine after acquiring a convert slot. work streams progress lines via
+// send and returns the output name announced in the SSE "done" event. The
+// returned jobID is consumed by handleConvertEvents.
+func (s *server) startFFmpegJob(work func(send func(string)) (string, error)) string {
 	jobID := newToken()
 	// 65536 lines: ffmpeg emits roughly one progress line per frame; a 2-hour
 	// film at 24 fps produces ~170 000 lines.  When the buffer is full the
@@ -68,7 +99,6 @@ func (s *server) handleConvertStart(w http.ResponseWriter, r *http.Request) {
 	s.convertJobs[jobID] = job
 	s.convertJobsMu.Unlock()
 
-	dirID := video.DirectoryID
 	go func() {
 		defer scheduleJobCleanup(job.ch, func() {
 			s.convertJobsMu.Lock()
@@ -87,26 +117,14 @@ func (s *server) handleConvertStart(w http.ResponseWriter, r *http.Request) {
 		s.convertSem <- struct{}{}
 		defer func() { <-s.convertSem }()
 
-		totalSecs := metadata.ReadDuration(src)
-		err := transcode.ConvertProgress(context.Background(), src, dst, f, quality, totalSecs, send)
+		outName, err := work(send)
 		if err != nil {
 			job.err = err
-			if rmErr := os.Remove(dst); rmErr != nil && !os.IsNotExist(rmErr) {
-				slog.Warn("convert: remove failed output", "path", dst, "err", rmErr)
-			}
-		} else {
-			job.outName = outName
-			if d, err2 := s.store.GetDirectory(context.Background(), dirID); err2 == nil {
-				s.startSyncDir(d)
-			}
+			return
 		}
+		job.outName = outName
 	}()
-
-	render(w, "convert_progress.html", struct {
-		JobID   string
-		VideoID int64
-		OutName string
-	}{jobID, video.ID, outName})
+	return jobID
 }
 
 // handleConvertEvents streams ffmpeg conversion progress for a background job
@@ -152,7 +170,8 @@ loop:
 
 // handleExportUSB re-encodes the video as H.264+AAC MP4 optimised for USB
 // playback. The output is written to the same directory as the source with a
-// "_usb" suffix. The handler blocks until the transcode completes.
+// "_usb" suffix. The re-encode runs as a background job; progress streams to
+// the client over SSE (same flow as convert).
 func (s *server) handleExportUSB(w http.ResponseWriter, r *http.Request) {
 	// Validate video ID before binary check so unknown IDs get 404, not 503.
 	video, ok := s.videoOrError(w, r)
@@ -170,15 +189,22 @@ func (s *server) handleExportUSB(w http.ResponseWriter, r *http.Request) {
 	dstName := freeOutputName(dir, stem, "_usb", ".mp4")
 	dst := filepath.Join(dir, dstName)
 
-	if err := transcode.ExportUSB(r.Context(), s.convertSem, src, dst); err != nil {
-		http.Error(w, "export failed: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
+	dirID := video.DirectoryID
+	jobID := s.startFFmpegJob(func(send func(string)) (string, error) {
+		totalSecs := metadata.ReadDuration(src)
+		if err := transcode.ExportUSBProgress(context.Background(), src, dst, totalSecs, send); err != nil {
+			if rmErr := os.Remove(dst); rmErr != nil && !os.IsNotExist(rmErr) {
+				slog.Warn("export usb: remove failed output", "path", dst, "err", rmErr)
+			}
+			return "", err
+		}
+		if d, err := s.store.GetDirectory(context.Background(), dirID); err == nil {
+			s.startSyncDir(d)
+		}
+		return dstName, nil
+	})
 
-	if d, err := s.store.GetDirectory(r.Context(), video.DirectoryID); err == nil {
-		s.startSyncDir(d)
-	}
-	fmt.Fprintf(w, `<span style="color:#4a9a4a;font-size:0.8rem">✓ Exported as %s</span>`, dstName)
+	render(w, "convert_progress.html", convertProgressView{jobID, video.ID, dstName})
 }
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
@@ -356,38 +382,35 @@ func (s *server) handleDelogo(w http.ResponseWriter, r *http.Request) {
 		dst = src + ".delogotmp"
 	}
 
-	if err := transcode.Delogo(r.Context(), s.convertSem, src, dst, x, y, wPx, hPx, color); err != nil {
-		http.Error(w, "delogo failed: "+err.Error(), http.StatusInternalServerError)
-		return
+	// The re-encode runs as a background job; progress streams to the client
+	// over SSE (same flow as convert). Post-processing (upsert/rename) happens
+	// in the job so the request returns immediately.
+	outName := dstName
+	if !keepOriginal {
+		outName = filepath.Base(src)
 	}
-
-	var newVid store.Video
-	if keepOriginal {
-		if upserted, err := s.store.UpsertVideo(r.Context(), video.DirectoryID, dir, dstName); err == nil {
-			s.copyVideoMetadata(r.Context(), video, upserted.ID, " (delogo)")
-			newVid = upserted
+	jobID := s.startFFmpegJob(func(send func(string)) (string, error) {
+		ctx := context.Background()
+		totalSecs := metadata.ReadDuration(src)
+		if err := transcode.DelogoProgress(ctx, src, dst, x, y, wPx, hPx, color, totalSecs, send); err != nil {
+			if rmErr := os.Remove(dst); rmErr != nil && !os.IsNotExist(rmErr) {
+				slog.Warn("delogo: remove failed output", "path", dst, "err", rmErr)
+			}
+			return "", err
 		}
-	} else {
-		if err := os.Rename(dst, src); err != nil {
-			os.Remove(dst)
-			http.Error(w, "replace failed: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		newVid = video
-	}
-
-	titleJSON, _ := json.Marshal(newVid.DisplayName)
-	if newVid.DisplayName == "" {
 		if keepOriginal {
-			titleJSON, _ = json.Marshal(dstName)
-		} else {
-			titleJSON, _ = json.Marshal(filepath.Base(src))
+			if upserted, err := s.store.UpsertVideo(ctx, video.DirectoryID, dir, dstName); err == nil {
+				s.copyVideoMetadata(ctx, video, upserted.ID, " (delogo)")
+			}
+		} else if err := os.Rename(dst, src); err != nil {
+			os.Remove(dst)
+			return "", fmt.Errorf("replace failed: %w", err)
 		}
-	}
-	w.Header().Set("HX-Trigger", fmt.Sprintf(`{"delogoComplete":{"videoId":%d,"title":%s}}`, newVid.ID, titleJSON))
+		if d, err := s.store.GetDirectory(ctx, video.DirectoryID); err == nil {
+			s.startSyncDir(d)
+		}
+		return outName, nil
+	})
 
-	if d, err := s.store.GetDirectory(r.Context(), video.DirectoryID); err == nil {
-		s.startSyncDir(d)
-	}
-	s.serveVideoList(w, r)
+	render(w, "convert_progress.html", convertProgressView{jobID, video.ID, outName})
 }

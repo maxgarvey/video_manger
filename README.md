@@ -66,7 +66,7 @@ The cert/key are generated next to the DB file on first run.
 Directories can be added and removed from the UI at any time. Removing a
 directory offers the choice to keep or delete the files on disk.
 
-**Keyboard shortcuts:** `L` library · `I` info panel · `→` random video · `Esc` close all
+**Keyboard shortcuts:** `L` library · `I` info panel · `→` random video · `Esc` close all · `?` full list overlay
 
 ---
 

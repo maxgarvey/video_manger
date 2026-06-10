@@ -305,10 +305,9 @@
     <!-- Form + keep/replace -->
     <form id="delogo-form-{{.Video.ID}}"
           hx-post="/videos/{{.Video.ID}}/delogo"
-          hx-target="#video-list"
-          hx-indicator="#delogo-status-{{.Video.ID}}"
-          hx-on::after-request="document.getElementById('delogo-strip-{{.Video.ID}}').style.display='none';
-                                 document.getElementById('delogo-overlay-{{.Video.ID}}').style.display='none';
+          hx-target="#delogo-progress-{{.Video.ID}}"
+          hx-swap="innerHTML"
+          hx-on::after-request="document.getElementById('delogo-overlay-{{.Video.ID}}').style.display='none';
                                  document.getElementById('delogo-btn-{{.Video.ID}}').style.opacity='0.5'"
           style="display:flex;align-items:center;gap:0.5rem">
       <input type="hidden" name="x" id="delogo-x-{{.Video.ID}}" value="0">
@@ -329,10 +328,8 @@
       <button type="button" class="btn-sm btn-ghost"
         onclick="document.getElementById('delogo-confirm-{{.Video.ID}}').style.display='none'">Cancel</button>
     </div>
-    <div id="delogo-status-{{.Video.ID}}" class="htmx-indicator"
-         style="font-size:0.72rem;color:#888;display:flex;align-items:center;gap:0.3rem">
-      <span class="spinner"></span> Applying…
-    </div>
+    <!-- SSE progress panel swapped in here; runs while the strip stays open -->
+    <div id="delogo-progress-{{.Video.ID}}"></div>
   </div><!-- /delogo strip -->
 
   <!-- ── Color float widget ──────────────────────────────────────────── -->
@@ -1458,11 +1455,12 @@ function floatWidgetDragStart(e, el) {
         <button class="btn-sm"
           onclick="document.getElementById('conv-confirm-{{.Video.ID}}').style.display='flex'"
           title="Convert to the selected format">🔄 Convert…</button>
-        <form action="/videos/{{.Video.ID}}/export/usb" method="post"
-              style="display:inline"
-              onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='⏳ Exporting…'">
+        <form hx-post="/videos/{{.Video.ID}}/export/usb"
+              hx-target="#convert-output-{{.Video.ID}}"
+              hx-swap="innerHTML"
+              style="display:inline">
           <button type="submit" class="btn-sm"
-            title="Re-encode as H.264/AAC MP4 with faststart (TV/USB compatible) and download"
+            title="Re-encode as H.264/AAC MP4 with faststart (TV/USB compatible) — runs in the background"
           >📀 Export USB</button>
         </form>
       </div>

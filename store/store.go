@@ -214,6 +214,9 @@ type Store interface {
 	// Tag management
 	UpsertTag(ctx context.Context, name string) (Tag, error)
 	ListTags(ctx context.Context) ([]Tag, error)
+	// ListTagsByUsage orders tags by video count desc, then name — a stable
+	// "most useful first" ordering for the sidebar chips.
+	ListTagsByUsage(ctx context.Context) ([]Tag, error)
 	TagVideo(ctx context.Context, videoID, tagID int64) error
 	UntagVideo(ctx context.Context, videoID, tagID int64) error
 	ListTagsByVideo(ctx context.Context, videoID int64) ([]Tag, error)

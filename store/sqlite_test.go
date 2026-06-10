@@ -1532,3 +1532,42 @@ func TestListShowSummaries(t *testing.T) {
 		t.Errorf("beta: expected no thumb video, got %d", beta.ThumbVideoID)
 	}
 }
+
+// --- ListTagsByUsage ---
+
+func TestListTagsByUsage_OrdersByCount(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	d, _ := s.AddDirectory(ctx, "/videos")
+	v1, _ := s.UpsertVideo(ctx, d.ID, d.Path, "a.mp4")
+	v2, _ := s.UpsertVideo(ctx, d.ID, d.Path, "b.mp4")
+
+	rare, _ := s.UpsertTag(ctx, "rare")
+	common, _ := s.UpsertTag(ctx, "common")
+	unused, _ := s.UpsertTag(ctx, "unused")
+	for _, tag := range []struct {
+		vid, tid int64
+	}{{v1.ID, common.ID}, {v2.ID, common.ID}, {v1.ID, rare.ID}} {
+		if err := s.TagVideo(ctx, tag.vid, tag.tid); err != nil {
+			t.Fatalf("TagVideo: %v", err)
+		}
+	}
+
+	tags, err := s.ListTagsByUsage(ctx)
+	if err != nil {
+		t.Fatalf("ListTagsByUsage: %v", err)
+	}
+	if len(tags) != 3 {
+		t.Fatalf("expected 3 tags, got %d", len(tags))
+	}
+	if tags[0].ID != common.ID {
+		t.Errorf("expected most-used tag %q first, got %q", "common", tags[0].Name)
+	}
+	if tags[1].ID != rare.ID {
+		t.Errorf("expected %q second, got %q", "rare", tags[1].Name)
+	}
+	if tags[2].ID != unused.ID {
+		t.Errorf("expected unused tag last, got %q", tags[2].Name)
+	}
+}

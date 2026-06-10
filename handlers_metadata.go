@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
-	"math/rand"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -290,12 +289,13 @@ func (s *server) handleUpdateVideoFields(w http.ResponseWriter, r *http.Request)
 // ── Tags list ─────────────────────────────────────────────────────────────────
 
 func (s *server) handleListTags(w http.ResponseWriter, r *http.Request) {
-	tags, err := s.store.ListTags(r.Context())
+	// Usage-count ordering keeps the sidebar chips stable across refreshes
+	// (this used to shuffle per request, reordering on every page load).
+	tags, err := s.store.ListTagsByUsage(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	rand.Shuffle(len(tags), func(i, j int) { tags[i], tags[j] = tags[j], tags[i] })
 	render(w, "tags.html", tags)
 }
 

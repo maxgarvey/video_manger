@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Video Manger</title>
   <link rel="icon" href="data:,">
-  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <!-- Vendored so the app works fully offline (no CDN dependency). -->
+  <script src="/static/js/htmx.min.js"></script>
   <style>
     :root {
       --bg: #000;          /* page background */
@@ -2176,6 +2177,9 @@
         });
       } else if (e.key === 'Escape') {
         closeAllPanels();
+        hideKbHelp();
+      } else if (e.key === '?') {
+        toggleKbHelp();
       } else if (e.key === ' ') {
         var v = activeVideo();
         if (v) { e.preventDefault(); if (v.paused) v.play(); else v.pause(); }
@@ -2204,7 +2208,45 @@
         if (v) { e.preventDefault(); v.currentTime = Math.max(0, v.currentTime - 5); }
       }
     });
+
+    function toggleKbHelp() {
+      var m = document.getElementById('kb-help');
+      m.style.display = (m.style.display === 'flex') ? 'none' : 'flex';
+    }
+    function hideKbHelp() {
+      var m = document.getElementById('kb-help');
+      if (m) m.style.display = 'none';
+    }
   </script>
+
+  <!-- ── Keyboard-shortcut help overlay (toggled with "?") ───────────── -->
+  <div id="kb-help" onclick="hideKbHelp()"
+       style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.65);
+              align-items:center;justify-content:center">
+    <div onclick="event.stopPropagation()"
+         style="background:#161616;border:1px solid #383838;border-radius:8px;
+                box-shadow:0 12px 32px rgba(0,0,0,0.8);padding:1rem 1.3rem;min-width:320px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6rem">
+        <span class="section-label" style="margin:0">Keyboard shortcuts</span>
+        <button class="btn-sm btn-ghost" onclick="hideKbHelp()" style="font-size:0.75rem">✕</button>
+      </div>
+      <table style="font-size:0.8rem;color:#bbb;border-spacing:0 0.25rem">
+        <tr><td><kbd>L</kbd></td><td style="padding-left:0.9rem">Toggle library panel</td></tr>
+        <tr><td><kbd>I</kbd></td><td style="padding-left:0.9rem">Scroll to info panel</td></tr>
+        <tr><td><kbd>S</kbd></td><td style="padding-left:0.9rem">Toggle settings</td></tr>
+        <tr><td><kbd>→</kbd></td><td style="padding-left:0.9rem">Open a random video</td></tr>
+        <tr><td><kbd>N</kbd></td><td style="padding-left:0.9rem">Next unwatched video</td></tr>
+        <tr><td><kbd>Space</kbd></td><td style="padding-left:0.9rem">Play / pause</td></tr>
+        <tr><td><kbd>J</kbd> / <kbd>K</kbd></td><td style="padding-left:0.9rem">Seek −10 s / +10 s</td></tr>
+        <tr><td><kbd>←</kbd></td><td style="padding-left:0.9rem">Seek −5 s</td></tr>
+        <tr><td><kbd>F</kbd></td><td style="padding-left:0.9rem">Fullscreen</td></tr>
+        <tr><td><kbd>M</kbd></td><td style="padding-left:0.9rem">Mute / unmute</td></tr>
+        <tr><td><kbd>P</kbd></td><td style="padding-left:0.9rem">Parallel (MTV) mode</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td style="padding-left:0.9rem">Close all panels</td></tr>
+        <tr><td><kbd>?</kbd></td><td style="padding-left:0.9rem">This help</td></tr>
+      </table>
+    </div>
+  </div>
 
   <!-- Persistent modal mount point for Quick Label and similar overlays -->
   <div id="quick-label-modal"></div>
@@ -2262,12 +2304,6 @@
     document.body.addEventListener('trimComplete', function(e) {
       var d = e.detail;
       if (d && d.videoId) openTab(d.videoId, d.title || 'Trimmed video');
-    });
-
-    // Open the delogoed video in a new tab when delogo completes.
-    document.body.addEventListener('delogoComplete', function(e) {
-      var d = e.detail;
-      if (d && d.videoId) openTab(d.videoId, d.title || 'Delogoed video');
     });
 
     // ── Thumbnail hover preview ──────────────────────────────────────

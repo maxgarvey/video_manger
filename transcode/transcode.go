@@ -110,7 +110,36 @@ func ConvertProgress(ctx context.Context, src, dst string, f Format, quality str
 	args = append(args, videoArgs(f, quality)...)
 	args = append(args, f.AudioArgs...)
 	args = append(args, dst)
+	return runProgress(ctx, args, totalSecs, send)
+}
 
+// DelogoProgress paints a solid-colour rectangle over a watermark region by
+// re-encoding with the drawbox filter, streaming progress lines to send.
+// Same caller contract as ConvertProgress.
+func DelogoProgress(ctx context.Context, src, dst string,
+	x, y, w, h int, fillColor string, totalSecs float64, send func(string)) error {
+	vf := fmt.Sprintf("drawbox=x=%d:y=%d:w=%d:h=%d:color=%s:t=fill", x, y, w, h, fillColor)
+	args := []string{"-y", "-i", src, "-progress", "pipe:1", "-nostats",
+		"-vf", vf, "-c:v", "libx264", "-c:a", "copy", dst}
+	return runProgress(ctx, args, totalSecs, send)
+}
+
+// ExportUSBProgress re-encodes src to dst as H.264+AAC MP4 optimised for USB
+// playback, streaming progress lines to send. Same caller contract as
+// ConvertProgress.
+func ExportUSBProgress(ctx context.Context, src, dst string, totalSecs float64, send func(string)) error {
+	args := []string{"-y", "-i", src, "-progress", "pipe:1", "-nostats",
+		"-c:v", "libx264", "-profile:v", "high", "-level", "4.1",
+		"-c:a", "aac", "-b:a", "192k",
+		"-movflags", "+faststart",
+		dst}
+	return runProgress(ctx, args, totalSecs, send)
+}
+
+// runProgress executes ffmpeg with args (which must include
+// `-progress pipe:1 -nostats`) and translates the machine-readable progress
+// stream into human-readable lines for send.
+func runProgress(ctx context.Context, args []string, totalSecs float64, send func(string)) error {
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...) //nolint:gosec
 	cmd.Stderr = &stderr
@@ -168,23 +197,6 @@ func ConvertProgress(ctx context.Context, src, dst string, f Format, quality str
 	return nil
 }
 
-// ExportUSB re-encodes src to dst as H.264+AAC MP4 optimised for USB playback.
-func ExportUSB(bgCtx context.Context, sem chan struct{}, src, dst string) error {
-	select {
-	case sem <- struct{}{}:
-		defer func() { <-sem }()
-	case <-bgCtx.Done():
-		return fmt.Errorf("request cancelled")
-	}
-	return run(bgCtx,
-		"-y", "-i", src,
-		"-c:v", "libx264", "-profile:v", "high", "-level", "4.1",
-		"-c:a", "aac", "-b:a", "192k",
-		"-movflags", "+faststart",
-		dst,
-	)
-}
-
 // Trim copies a time range of src to dst using stream-copy (-c copy).
 // start and end are ffmpeg time strings (e.g. "00:01:30", "90"). If end is
 // empty the trim runs to the end of the source file.
@@ -201,20 +213,6 @@ func Trim(bgCtx context.Context, sem chan struct{}, src, dst, start, end string)
 	}
 	args = append(args, "-i", src, "-c", "copy", dst)
 	return run(bgCtx, args...)
-}
-
-// Delogo paints a solid-colour rectangle over a watermark region by re-encoding
-// the video with ffmpeg's drawbox filter.
-func Delogo(bgCtx context.Context, sem chan struct{}, src, dst string,
-	x, y, w, h int, fillColor string) error {
-	select {
-	case sem <- struct{}{}:
-		defer func() { <-sem }()
-	case <-bgCtx.Done():
-		return fmt.Errorf("request cancelled")
-	}
-	vf := fmt.Sprintf("drawbox=x=%d:y=%d:w=%d:h=%d:color=%s:t=fill", x, y, w, h, fillColor)
-	return run(bgCtx, "-y", "-i", src, "-vf", vf, "-c:v", "libx264", "-c:a", "copy", dst)
 }
 
 // GenerateThumbnail extracts a frame from the video at the given position (0–1
