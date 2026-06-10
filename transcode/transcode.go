@@ -242,6 +242,14 @@ func GenerateThumbnail(src, dst string, position float64) error {
 		if json.Unmarshal(out, &result) == nil {
 			if d, _ := strconv.ParseFloat(result.Format.Duration, 64); d > 0 {
 				seekSecs = d * position
+				// Seeking at/past the final frame yields no output and
+				// ffmpeg 8 then fails encoder init; stay clear of the end.
+				if seekSecs > d-0.5 {
+					seekSecs = d - 0.5
+					if seekSecs < 0 {
+						seekSecs = 0
+					}
+				}
 			}
 		}
 	}
