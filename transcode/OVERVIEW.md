@@ -17,7 +17,7 @@ The exported `Formats` map and `FormatList` (canonical UI order) define the conv
 | `webm-vp9` | WebM (VP9) | libvpx-vp9 + Opus | Royalty-free, browser-native |
 | `mkv-copy` | MKV (stream copy) | `-c copy` | Lossless remux, very fast |
 
-Each format has three quality presets (CRF values): `fast`, `balanced`, `quality`.
+The re-encoding formats have three quality presets (CRF values): `fast`, `balanced`, `quality`. `mkv-copy` is a stream copy and has no presets.
 
 ## Functions
 
@@ -49,7 +49,7 @@ Stream-copies (`-c copy`) the segment from `start` to `end` into a new file. No 
 
 ### Delogo(bgCtx, sem, src, dst, x, y, w, h, fillColor)
 
-Removes a watermark by drawing a solid rectangle over it with the `drawbox` filter, then re-encoding with libx264. `fillColor` is a hex color string (e.g. `"000000"` for black).
+Removes a watermark by drawing a solid rectangle over it with the `drawbox` filter, then re-encoding with libx264 (audio is stream-copied). `fillColor` is a hex color string in `0xRRGGBB` form (e.g. `"0x000000"` for black — this is the format the handler validates).
 
 **Acquires the semaphore internally.**
 

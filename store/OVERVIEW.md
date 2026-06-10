@@ -19,7 +19,7 @@ Abstracts SQLite behind a `Store` interface so handlers never touch SQL directly
 
 ### Store Interface
 
-The `Store` interface has ~30 methods grouped by domain:
+The `Store` interface has ~45 methods grouped by domain:
 
 - **Directories**: `AddDirectory`, `GetDirectories`, `DeleteDirectory`, `RenameDirectory`
 - **Videos**: `UpsertVideo`, `GetVideo`, `GetVideos`, `SearchVideos`, `DeleteVideo`, `UpdateVideo*`, `GetNextUnwatched*`
@@ -74,10 +74,10 @@ Validators: `IsValidVideoType(s)`, `IsValidColorLabel(s)`.
 
 ## SQLite Configuration
 
-The DSN passes pragmas directly (avoids `PRAGMA` statements on connections that may not be the writer):
+The DSN passes pragmas directly so they apply to **every** pooled connection (a `PRAGMA` run via `conn.Exec()` only affects the one connection it ran on):
 
 ```
-file:video_manger.db?_foreign_keys=1&_journal_mode=WAL&_busy_timeout=15000
+file:video_manger.db?_pragma=foreign_keys(1)&_pragma=journal_mode(wal)&_pragma=busy_timeout(15000)
 ```
 
 - `foreign_keys=1` — enforces `ON DELETE CASCADE` for tags and watch history
@@ -88,7 +88,7 @@ Library sync also implements application-level retry (3 attempts, 100/200/400 ms
 
 ## Video Upsert
 
-`UpsertVideo` uses `INSERT ... ON CONFLICT(filename, directory_path) DO UPDATE` so re-scanning a directory never creates duplicate records. Only fields that are empty in the DB are overwritten, preserving manual edits.
+`UpsertVideo` uses `INSERT ... ON CONFLICT(filename, directory_path) DO UPDATE` so re-scanning a directory never creates duplicate records. On conflict only `directory_id` is updated — every other field is left untouched, preserving manual edits.
 
 ## Migrations
 

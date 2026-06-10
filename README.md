@@ -26,12 +26,18 @@ Point it at a folder. Open a browser. Watch your videos.
 - **Organisation** — groups TV episodes by show and season automatically
 - **Conversion** — transcode to H.264/H.265/VP9 or remux to MKV from the UI; background job with SSE progress stream
 - **Trimming** — clip a time range out of any video (stream copy, no re-encode); metadata and tags are copied to the new file
+- **Watermark removal** — paint a solid box over a logo region (ffmpeg delogo/drawbox)
 - **USB export** — one-click H.264/AAC MP4 optimised for USB stick playback
+- **File management** — move/bulk-move between directories (SSE progress), rename files and folders, drag-drop upload import, duplicate detection (same name + size)
+- **Subtitles** — sidecar `.srt` files served as WebVTT automatically
+- **Sidecar JSON** — `film.json` next to `film.mp4` pre-populates title, fields, and tags on sync
 - **Thumbnails** — auto-generated at a random seek point via ffmpeg on sync; regenerate button per video
 - **Color & audio tools** — draggable floating widgets with brightness/contrast/saturation/hue/sepia sliders plus 10 colour presets (Vivid, VHS, Noir, Film, …) and 9 audio EQ presets (Bass Boost, Classical, Cinematic, …); save unlimited custom presets to localStorage
-- **yt-dlp integration** — paste a URL, download directly into the library
+- **yt-dlp integration** — paste one or more URLs, download directly into the library with live SSE progress; metadata from `.info.json` is written into the file
 - **Roku channel** — browse shows/seasons/episodes with thumbnail grids, live search-as-you-type, info overlay with like/fav buttons, streams over LAN (`roku/`)
+- **Cast to Roku** — push the current video from the web UI to the Roku channel (poll-based queue, mDNS discovery)
 - **JSON API** — `/api/*` endpoints for external clients (shows, seasons, episodes, tags, search, recently watched)
+- **Desktop app** — Electron wrapper (`make electron`) that bundles the Go server into a double-clickable macOS app; experimental Tauri equivalent (`make tauri`)
 
 ---
 
@@ -41,18 +47,21 @@ Point it at a folder. Open a browser. Watch your videos.
 # build
 go build -o video_manger .
 
-# run (ffmpeg/ffprobe optional but recommended)
+# run (ffmpeg/ffprobe/yt-dlp optional but recommended)
 ./video_manger -db video_manger.db -dir /path/to/videos
 ```
 
-Open `http://localhost:8080`.
+Open `http://localhost:8080` (plain HTTP) or `https://localhost:8081`
+(HTTP/2 with a self-signed cert — accept the one-time browser warning).
+The cert/key are generated next to the DB file on first run.
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `-dir` | — | Video directory to register on first run |
 | `-db` | `video_manger.db` | SQLite database path |
-| `-port` | `8080` | Port to listen on |
-| `-password` | — | Bcrypt-hash a password to enable basic auth |
+| `-http-port` | `8080` | Plain HTTP port (Roku / LAN devices) |
+| `-https-port` | `8081` | HTTPS/HTTP2 port (browser) |
+| `-password` | — | Password to protect the UI (omit to disable auth) |
 
 Directories can be added and removed from the UI at any time. Removing a
 directory offers the choice to keep or delete the files on disk.
@@ -65,21 +74,27 @@ directory offers the choice to keep or delete the files on disk.
 
 ```
 video_manger/
-├── main.go                 entry point, flags, startup
+├── main.go                 entry point, flags, startup, graceful shutdown
 ├── server.go               server struct, route table, session auth
-├── handlers_videos.go      video CRUD, quick-label, ratings, thumbnails
-├── handlers_conversion.go  ffmpeg conversion, trim, USB export
+├── handlers.go             shared handler helpers (SSE writer, file helpers)
+├── handlers_videos.go      video CRUD, quick-label, ratings, thumbnails, move/bulk-move
+├── handlers_conversion.go  ffmpeg conversion, trim, delogo, USB export
 ├── handlers_api.go         JSON API (/api/* routes)
-├── handlers_directories.go directory sync, yt-dlp download, filesystem browse
-├── handlers_metadata.go    file metadata, video fields, tags list, TMDB lookup
+├── handlers_directories.go directory management, upload import, yt-dlp, fs browser
+├── handlers_metadata.go    file metadata, video fields, tags list, TMDB lookup, settings
+├── handlers_roku.go        cast-to-Roku queue (web UI → Roku)
 ├── library.go              directory sync, show/type inference, sidecar JSON
+├── tls.go                  self-signed cert generation (HTTPS/HTTP2)
 ├── store/
 │   ├── store.go            Store interface and model types
 │   ├── sqlite.go           SQLite implementation (FTS5, migrations)
 │   └── migrations/         SQL migration files (applied automatically)
 ├── metadata/               ffprobe read + ffmpeg write helpers
-├── transcode/              ffmpeg conversion, trim, thumbnail generation
+├── transcode/              ffmpeg conversion, trim, delogo, thumbnail generation
 ├── templates/              HTMX-powered HTML partials (embedded in binary)
+├── static/                 embedded static assets (context-menu JS)
+├── electron/               desktop app wrapper (spawns the Go server)
+├── cmd/populate/           one-off TVMaze bulk-metadata CLI
 └── roku/                   BrightScript Roku channel
 ```
 
@@ -94,7 +109,8 @@ fragments, not JSON (except the `/api/*` routes for external clients).
 | [chi](https://github.com/go-chi/chi) | HTTP router |
 | [htmx](https://htmx.org) | Dynamic UI without a JS framework |
 | [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) | Pure-Go SQLite (no CGo) |
-| ffmpeg / ffprobe | Optional — metadata, conversion, thumbnails |
+| [zeroconf](https://github.com/grandcat/zeroconf) | mDNS advertisement for Roku discovery |
+| ffmpeg / ffprobe / yt-dlp | Optional — metadata, conversion, thumbnails, downloads |
 
 ---
 
@@ -124,6 +140,12 @@ nc <device-ip> 8085
 ## Development
 
 ```bash
-go test ./... -race   # full test suite with race detector
-go build -o video_manger .
+make test       # go test ./... -race -count=1
+make build      # go build -o video_manger .
+make fmt        # gofmt -w -s .
+make precommit  # fmt + test (also available as a git hook: make install-hooks)
+npm test        # vitest — JS unit tests for static/js
 ```
+
+Desktop app targets: `make electron`, `make electron-dist`,
+`make electron-install DEST=/Applications` (and `tauri` equivalents).

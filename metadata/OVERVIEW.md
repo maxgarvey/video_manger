@@ -78,9 +78,9 @@ Used by `handlers_metadata.go` to populate the stream info panel in the UI.
 
 ---
 
-### ReadDuration(path string) (float64, error)
+### ReadDuration(path string) float64
 
-Calls `ffprobe -v quiet -print_format json -show_entries format=duration` and returns the duration in seconds as a float64.
+Calls `ffprobe -v quiet -print_format json -show_entries format=duration` and returns the duration in seconds. Returns 0 on any error (missing binary, unreadable file) — there is no error return.
 
 Used by `library.go` to populate `Video.DurationS` during directory sync.
 

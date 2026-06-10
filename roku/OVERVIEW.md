@@ -15,10 +15,13 @@ roku/
 │   ├── main.brs              ← Channel entry point (Roku firmware calls this)
 │   └── api.brs               ← HTTP/JSON helpers shared by all components
 ├── components/               ← SceneGraph XML + BrightScript component files
-│   ├── MainScene.xml/.brs    ← Root scene; owns navigation stack
-│   ├── ShowGrid.xml/.brs     ← Thumbnail grid of shows
-│   ├── SeasonGrid.xml/.brs   ← Episode list for a season
-│   └── VideoDetails.xml/.brs ← Full episode info + play button
+│   ├── MainScene.xml/.brs    ← Root scene; owns the navigation stack, routes navAction
+│   ├── ServerSetup.xml/.brs  ← First-run server URL entry (persisted in the registry)
+│   ├── ContentList.xml/.brs  ← Browse screen: shows → seasons → episodes (thumbnail grid)
+│   ├── Search.xml/.brs       ← Live search-as-you-type (500 ms debounce)
+│   ├── Player.xml/.brs       ← Video playback + 10 s progress POSTs + info overlay
+│   ├── VideoItem.xml/.brs    ← ItemComponent for the MarkupGrid cells
+│   └── HttpTask.xml/.brs     ← Task node for background HTTP (never blocks render thread)
 └── images/                   ← Channel icons (SD and HD)
 ```
 
@@ -29,22 +32,20 @@ The channel uses the **Roku SceneGraph** framework (XML component trees + Bright
 ### Component Hierarchy
 
 ```
-MainScene
-└── roSGScreen (firmware-managed navigation stack)
-    ├── ShowGrid          ← /api/shows
-    ├── SeasonGrid        ← /api/shows/{show}/seasons/{season}/episodes
-    ├── VideoDetails      ← selected episode data
-    └── Video player      ← native Roku video node
+MainScene (owns m.stack — array of pushed component nodes)
+    ├── ServerSetup       ← first run: enter server URL (saved to registry)
+    ├── ContentList       ← /api/shows → seasons → episodes (one component, three modes)
+    ├── Search            ← /api/videos?q=…
+    └── Player            ← native Video node + progress reporting
 ```
 
 ### Data Flow: Browse
 
-1. `MainScene` initializes and loads `ShowGrid`
-2. `ShowGrid` calls `httpGetJSON("/api/shows")` → renders thumbnail grid (poster + show name)
-3. User selects a show → `MainScene` pushes `SeasonGrid` with the selected show name
-4. `SeasonGrid` calls `httpGetJSON("/api/shows/{show}/seasons/{season}/episodes")` → renders episode list
-5. User selects an episode → `MainScene` pushes `VideoDetails` with full episode data
-6. User presses play → video URL (`/video/{id}`) loaded into the native Roku video player
+1. `MainScene` initializes; if no server URL is stored in the registry it pushes `ServerSetup`, otherwise `ContentList`
+2. `ContentList` fetches `/api/shows` via `HttpTask` (background Task thread) → renders thumbnail grid
+3. Selecting a show/season re-fetches into the same `ContentList` (mode switch), drilling down to episodes
+4. Selecting an episode fires `navAction` → `MainScene` pushes `Player` with the video data
+5. `Player` streams `/video/{id}` and POSTs the playback position every 10 s; on finish it resets progress and pops back
 
 ### Data Flow: Cast (Web UI → Roku)
 
@@ -82,9 +83,10 @@ All requests include `Accept-Encoding: gzip` and `Accept: application/json`. Bot
 
 | Endpoint | Used by |
 |---|---|
-| `GET /api/shows` | ShowGrid — full show list with thumbnails |
-| `GET /api/shows/{show}/seasons` | SeasonGrid — season list |
-| `GET /api/shows/{show}/seasons/{season}/episodes` | SeasonGrid — episode list |
+| `GET /api/shows` | ContentList — full show list with thumbnails |
+| `GET /api/shows/{show}/seasons` | ContentList — season list |
+| `GET /api/shows/{show}/seasons/{season}/episodes` | ContentList — episode list |
+| `GET /api/videos?q=…` | Search — live full-text search |
 | `GET /api/random` | Quick-play random unwatched video |
 | `GET /roku/poll` | Cast queue polling (every 2 s) |
 | `GET /roku/connected` | Liveness check from web UI |

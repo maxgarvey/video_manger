@@ -111,4 +111,5 @@ Templates (`templates/*.html`) and static files (`static/`) are embedded into th
 - Electron wrapper: [`electron/`](electron/OVERVIEW.md)
 - Roku channel: [`roku/`](roku/OVERVIEW.md)
 - CLI tool: [`cmd/populate/`](cmd/populate/OVERVIEW.md)
-- Makefile targets: `build`, `electron`, `electron-dist`, `electron-install`, `roku`, `roku-deploy`
+- Makefile targets: `fmt`, `test`, `precommit`, `install-hooks`, `build`, `electron`, `electron-dist`, `electron-install`, `tauri`, `tauri-dist`, `tauri-install`, `roku`, `roku-deploy`
+- Tauri wrapper (experimental, `src-tauri/`): same idea as Electron — spawns the Go binary and opens a native WebView window
