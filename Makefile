@@ -30,9 +30,9 @@ electron-dist: build
 DEST ?= $(error DEST is not set — usage: make electron-install DEST=/path/to/dir)
 
 electron-install: electron-dist
-	rm -rf "$(DEST)/Video Manager.app"
-	cp -r "dist/mac/Video Manager.app" "$(DEST)/Video Manager.app"
-	@echo "Installed to $(DEST)/Video Manager.app"
+	rm -rf "$(DEST)/Video Manger.app"
+	cp -r "dist/mac/Video Manger.app" "$(DEST)/Video Manger.app"
+	@echo "Installed to $(DEST)/Video Manger.app"
 
 # Run the Tauri desktop app (builds the Go binary first).
 tauri: build

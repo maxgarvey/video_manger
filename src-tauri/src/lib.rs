@@ -26,6 +26,30 @@ fn binary_path(app: &tauri::AppHandle) -> PathBuf {
     }
 }
 
+// Mirror Electron's shutdown: SIGTERM so the Go server can close SQLite
+// cleanly, then SIGKILL if it hasn't exited within 5 s.
+#[cfg(unix)]
+fn shutdown(child: &mut Child) {
+    use std::time::{Duration, Instant};
+    unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(not(unix))]
+fn shutdown(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn wait_for_port(port: u16) -> Result<(), Box<dyn std::error::Error>> {
     use std::net::TcpStream;
     use std::time::{Duration, Instant};
@@ -93,8 +117,7 @@ pub fn run() {
                 let state = app_handle.state::<GoServer>();
                 if let Ok(mut guard) = state.0.lock() {
                     if let Some(mut child) = guard.take() {
-                        let _ = child.kill();
-                        let _ = child.wait();
+                        shutdown(&mut child);
                     }
                 };
             }

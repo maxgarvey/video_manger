@@ -1,4 +1,4 @@
-# Video Manager Copilot Instructions
+# Video Manger Copilot Instructions
 
 ## Architecture Overview
 This is a Go web application serving videos locally with a browser-based player. Key components:

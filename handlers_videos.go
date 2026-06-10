@@ -765,7 +765,7 @@ func (s *server) handleBulkMoveVideos(w http.ResponseWriter, r *http.Request) {
 	s.moveJobs[jobID] = job
 	s.moveJobsMu.Unlock()
 
-	go s.runBulkMove(job, ids, targetDir, destDirPath, destDirID)
+	go s.runBulkMove(jobID, job, ids, targetDir, destDirPath, destDirID)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"job_id": jobID}) //nolint:errcheck
@@ -773,9 +773,11 @@ func (s *server) handleBulkMoveVideos(w http.ResponseWriter, r *http.Request) {
 
 // runBulkMove performs the actual file moves in a background goroutine,
 // sending progress lines to job.ch.
-func (s *server) runBulkMove(job *bulkMoveJob, idStrs []string, targetDir store.Directory, destDirPath string, destDirID int64) {
+func (s *server) runBulkMove(jobID string, job *bulkMoveJob, idStrs []string, targetDir store.Directory, destDirPath string, destDirID int64) {
 	defer scheduleJobCleanup(job.ch, func() {
-		// No need to delete — job will be GC'd after channel consumers are done.
+		s.moveJobsMu.Lock()
+		delete(s.moveJobs, jobID)
+		s.moveJobsMu.Unlock()
 	})
 
 	ctx := context.Background()

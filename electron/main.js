@@ -75,11 +75,28 @@ function getDbPath() {
     return p;
   }
 
-  // Default: userData is ~/Library/Application Support/Video Manager —
+  // Default: userData is ~/Library/Application Support/Video Manger —
   // a writable directory. cert.pem/key.pem are derived from the same dir.
   const p = path.join(app.getPath('userData'), 'video_manger.db');
+  migrateLegacyDb(p);
   console.log('[db] using default userData path:', p, '| exists:', fs.existsSync(p));
   return p;
+}
+
+// The product was renamed "Video Manager" → "Video Manger", which moved the
+// userData dir. Copy the DB (and its WAL/SHM, if a previous run crashed) from
+// the old location the first time the new location is empty.
+function migrateLegacyDb(newDb) {
+  if (fs.existsSync(newDb)) return;
+  const oldDir = path.join(path.dirname(app.getPath('userData')), 'Video Manager');
+  const oldDb = path.join(oldDir, 'video_manger.db');
+  if (!fs.existsSync(oldDb)) return;
+  console.log('[db] migrating DB from legacy userData dir:', oldDir);
+  for (const suffix of ['', '-wal', '-shm']) {
+    if (fs.existsSync(oldDb + suffix)) {
+      fs.copyFileSync(oldDb + suffix, newDb + suffix);
+    }
+  }
 }
 
 function waitForPort(port) {

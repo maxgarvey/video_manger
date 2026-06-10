@@ -77,7 +77,7 @@ The Go server generates `cert.pem` and `key.pem` in the same directory as the DB
 | Command | Result |
 |---|---|
 | `make electron` | Build Go binary → `npm start` (dev, requires repo) |
-| `make electron-dist` | Build Go binary → `npm run dist` → `dist/Video Manager.dmg` |
+| `make electron-dist` | Build Go binary → `npm run dist` → `dist/Video Manger.dmg` |
 | `make electron-install DEST=/Applications` | Build + dist + install `.app` to destination |
 
 ### electron-builder Config (`package.json` → `"build"`)

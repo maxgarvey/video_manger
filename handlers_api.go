@@ -456,14 +456,7 @@ func (s *server) handleServeImage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	allowed := false
-	for _, d := range dirs {
-		if strings.HasPrefix(imgPath, filepath.Clean(d.Path)) {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
+	if _, underLib := findRegisteredDir(dirs, imgPath); !underLib {
 		http.Error(w, "path not under a registered directory", http.StatusForbidden)
 		return
 	}

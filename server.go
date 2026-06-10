@@ -65,6 +65,10 @@ type server struct {
 	convertJobsMu sync.Mutex
 	moveJobs      map[string]*bulkMoveJob // active bulk-move jobs
 	moveJobsMu    sync.Mutex
+	// Files already ffprobe'd this process. Files whose title/duration probe
+	// yields nothing would otherwise be re-probed on every 60 s sync poll.
+	probedPaths   map[string]struct{}
+	probedPathsMu sync.Mutex
 	// Roku cast: one pending video to play, cleared after the Roku polls it.
 	castVideoID  int64
 	castPostedAt time.Time

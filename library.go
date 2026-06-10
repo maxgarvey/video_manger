@@ -119,6 +119,19 @@ func inferVideoType(filename string, seasonNum, _ int, tags []string) string {
 	return "Movie"
 }
 
+// markProbed records that path has been ffprobe'd this process and reports
+// whether it already had been.
+func (s *server) markProbed(path string) bool {
+	s.probedPathsMu.Lock()
+	defer s.probedPathsMu.Unlock()
+	if s.probedPaths == nil {
+		s.probedPaths = make(map[string]struct{})
+	}
+	_, seen := s.probedPaths[path]
+	s.probedPaths[path] = struct{}{}
+	return seen
+}
+
 // syncDir walks a directory tree recursively and upserts all video files into
 // the store. Subdirectories are not registered as separate directory entries;
 // all videos under the tree share the same directory_id but store their actual
@@ -212,21 +225,26 @@ func (s *server) syncDir(d store.Directory) {
 				v.ShowName = show
 			}
 		}
-		if v.DisplayName == "" {
-			if meta, err := metadata.Read(path); err == nil && meta.Title != "" {
-				if err := retryBusy(func() error {
-					return s.store.UpdateVideoName(context.Background(), v.ID, meta.Title)
-				}); err != nil {
-					slog.Warn("set native title failed", "path", path, "err", err)
+		// Probe each file at most once per process: files with no embedded
+		// title (or no readable duration) stay empty in the DB, and without
+		// this guard they would spawn ffprobe again on every sync poll.
+		if (v.DisplayName == "" || v.DurationS == 0) && !s.markProbed(path) {
+			if v.DisplayName == "" {
+				if meta, err := metadata.Read(path); err == nil && meta.Title != "" {
+					if err := retryBusy(func() error {
+						return s.store.UpdateVideoName(context.Background(), v.ID, meta.Title)
+					}); err != nil {
+						slog.Warn("set native title failed", "path", path, "err", err)
+					}
 				}
 			}
-		}
-		if v.DurationS == 0 {
-			if dur := metadata.ReadDuration(path); dur > 0 {
-				if err := retryBusy(func() error {
-					return s.store.UpdateVideoDuration(context.Background(), v.ID, dur)
-				}); err != nil {
-					slog.Warn("set duration failed", "path", path, "err", err)
+			if v.DurationS == 0 {
+				if dur := metadata.ReadDuration(path); dur > 0 {
+					if err := retryBusy(func() error {
+						return s.store.UpdateVideoDuration(context.Background(), v.ID, dur)
+					}); err != nil {
+						slog.Warn("set duration failed", "path", path, "err", err)
+					}
 				}
 			}
 		}
