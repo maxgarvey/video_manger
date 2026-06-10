@@ -179,57 +179,24 @@ func (s *server) handleAPIRandom(w http.ResponseWriter, r *http.Request) {
 // GET /api/shows
 // Returns all shows that have at least one video with a show name set.
 func (s *server) handleAPIListShows(w http.ResponseWriter, r *http.Request) {
-	videos, err := s.store.ListVideos(r.Context())
+	shows, err := s.store.ListShowSummaries(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	type showAccum struct {
-		seasons map[int]struct{}
-		count   int
-		genre   string
-		channel string
-		thumb   string
-	}
-	accum := map[string]*showAccum{}
-	var order []string
-
-	for _, v := range videos {
-		if v.ShowName == "" {
-			continue
+	result := make([]apiShow, 0, len(shows))
+	for _, sh := range shows {
+		thumb := ""
+		if sh.ThumbVideoID > 0 {
+			thumb = "/videos/" + strconv.FormatInt(sh.ThumbVideoID, 10) + "/thumbnail"
 		}
-		sa, ok := accum[v.ShowName]
-		if !ok {
-			sa = &showAccum{seasons: map[int]struct{}{}}
-			accum[v.ShowName] = sa
-			order = append(order, v.ShowName)
-		}
-		sa.count++
-		if v.SeasonNumber > 0 {
-			sa.seasons[v.SeasonNumber] = struct{}{}
-		}
-		if sa.genre == "" && v.Genre != "" {
-			sa.genre = v.Genre
-		}
-		if sa.channel == "" && v.Channel != "" {
-			sa.channel = v.Channel
-		}
-		if sa.thumb == "" && v.ThumbnailPath != "" {
-			sa.thumb = "/videos/" + strconv.FormatInt(v.ID, 10) + "/thumbnail"
-		}
-	}
-
-	result := make([]apiShow, 0, len(order))
-	for _, title := range order {
-		sa := accum[title]
 		result = append(result, apiShow{
-			Title:        title,
-			SeasonCount:  len(sa.seasons),
-			EpisodeCount: sa.count,
-			Genre:        sa.genre,
-			Channel:      sa.channel,
-			ThumbnailURL: sa.thumb,
+			Title:        sh.Title,
+			SeasonCount:  sh.SeasonCount,
+			EpisodeCount: sh.EpisodeCount,
+			Genre:        sh.Genre,
+			Channel:      sh.Channel,
+			ThumbnailURL: thumb,
 		})
 	}
 	writeJSON(w, result)
@@ -354,37 +321,16 @@ func (s *server) handleAPITagVideos(w http.ResponseWriter, r *http.Request) {
 // Returns up to 50 videos sorted by most recently watched, each with the last
 // resume position in seconds so the Roku channel can offer to continue.
 func (s *server) handleAPIRecentlyWatched(w http.ResponseWriter, r *http.Request) {
-	history, err := s.store.ListWatchHistory(r.Context())
+	watched, err := s.store.ListRecentlyWatched(r.Context(), 50)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	type entry struct {
-		id        int64
-		watchedAt string
-		position  float64
-	}
-	entries := make([]entry, 0, len(history))
-	for id, rec := range history {
-		entries = append(entries, entry{id, rec.WatchedAt, rec.Position})
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].watchedAt > entries[j].watchedAt
-	})
-	if len(entries) > 50 {
-		entries = entries[:50]
-	}
-
-	result := make([]apiWatchedEntry, 0, len(entries))
-	for _, e := range entries {
-		v, err := s.store.GetVideo(r.Context(), e.id)
-		if err != nil {
-			continue
-		}
+	result := make([]apiWatchedEntry, 0, len(watched))
+	for _, wv := range watched {
 		result = append(result, apiWatchedEntry{
-			apiVideo:  videoToAPI(v),
-			PositionS: e.position,
+			apiVideo:  videoToAPI(wv.Video),
+			PositionS: wv.Position,
 		})
 	}
 	writeJSON(w, result)

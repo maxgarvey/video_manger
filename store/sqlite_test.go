@@ -1411,3 +1411,124 @@ func TestLoadSessions_ExcludesExpired(t *testing.T) {
 		t.Error("expired 'dead' session should not appear in LoadSessions result")
 	}
 }
+
+// --- ListRecentlyWatched ---
+
+func TestListRecentlyWatched_OrderAndLimit(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	d, _ := s.AddDirectory(ctx, "/videos")
+	v1, _ := s.UpsertVideo(ctx, d.ID, d.Path, "a.mp4")
+	v2, _ := s.UpsertVideo(ctx, d.ID, d.Path, "b.mp4")
+	v3, _ := s.UpsertVideo(ctx, d.ID, d.Path, "c.mp4")
+
+	for _, w := range []struct {
+		id  int64
+		pos float64
+	}{{v1.ID, 10}, {v2.ID, 20}, {v3.ID, 30}} {
+		if err := s.RecordWatch(ctx, w.id, w.pos); err != nil {
+			t.Fatalf("RecordWatch(%d): %v", w.id, err)
+		}
+	}
+
+	got, err := s.ListRecentlyWatched(ctx, 50)
+	if err != nil {
+		t.Fatalf("ListRecentlyWatched: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 entries, got %d", len(got))
+	}
+	// Most recent watch first (same-second ties broken by insert order).
+	if got[0].ID != v3.ID || got[0].Position != 30 {
+		t.Errorf("expected v3 (pos 30) first, got id=%d pos=%f", got[0].ID, got[0].Position)
+	}
+	if got[2].ID != v1.ID {
+		t.Errorf("expected v1 last, got id=%d", got[2].ID)
+	}
+	if got[0].WatchedAt == "" {
+		t.Error("expected WatchedAt to be populated from watch_history")
+	}
+
+	limited, err := s.ListRecentlyWatched(ctx, 2)
+	if err != nil {
+		t.Fatalf("ListRecentlyWatched(limit=2): %v", err)
+	}
+	if len(limited) != 2 {
+		t.Errorf("expected 2 entries with limit 2, got %d", len(limited))
+	}
+}
+
+func TestListRecentlyWatched_EmptyHistory(t *testing.T) {
+	s := newTestStore(t)
+	got, err := s.ListRecentlyWatched(context.Background(), 50)
+	if err != nil {
+		t.Fatalf("ListRecentlyWatched: %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("expected no entries, got %d", len(got))
+	}
+}
+
+// --- ListShowSummaries ---
+
+func TestListShowSummaries(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	d, _ := s.AddDirectory(ctx, "/videos")
+	e1, _ := s.UpsertVideo(ctx, d.ID, d.Path, "alpha_s01e01.mp4")
+	e2, _ := s.UpsertVideo(ctx, d.ID, d.Path, "alpha_s02e01.mp4")
+	b1, _ := s.UpsertVideo(ctx, d.ID, d.Path, "beta_e01.mp4")
+	if _, err := s.UpsertVideo(ctx, d.ID, d.Path, "standalone.mp4"); err != nil {
+		t.Fatalf("UpsertVideo: %v", err)
+	}
+
+	for _, v := range []struct {
+		id   int64
+		show string
+	}{{e1.ID, "Alpha"}, {e2.ID, "Alpha"}, {b1.ID, "beta"}} {
+		if err := s.UpdateVideoShowName(ctx, v.id, v.show); err != nil {
+			t.Fatalf("UpdateVideoShowName: %v", err)
+		}
+	}
+	if err := s.UpdateVideoFields(ctx, e1.ID, store.VideoFields{SeasonNumber: 1, Genre: "Drama"}); err != nil {
+		t.Fatalf("UpdateVideoFields: %v", err)
+	}
+	if err := s.UpdateVideoFields(ctx, e2.ID, store.VideoFields{SeasonNumber: 2}); err != nil {
+		t.Fatalf("UpdateVideoFields: %v", err)
+	}
+	if err := s.UpdateVideoThumbnail(ctx, e2.ID, "/thumbs/e2.jpg"); err != nil {
+		t.Fatalf("UpdateVideoThumbnail: %v", err)
+	}
+
+	shows, err := s.ListShowSummaries(ctx)
+	if err != nil {
+		t.Fatalf("ListShowSummaries: %v", err)
+	}
+	if len(shows) != 2 {
+		t.Fatalf("expected 2 shows, got %d: %+v", len(shows), shows)
+	}
+	// Ordered by title, case-insensitive: Alpha before beta.
+	alpha, beta := shows[0], shows[1]
+	if alpha.Title != "Alpha" || beta.Title != "beta" {
+		t.Fatalf("expected [Alpha beta], got [%s %s]", alpha.Title, beta.Title)
+	}
+	if alpha.SeasonCount != 2 || alpha.EpisodeCount != 2 {
+		t.Errorf("Alpha: expected 2 seasons / 2 episodes, got %d / %d",
+			alpha.SeasonCount, alpha.EpisodeCount)
+	}
+	if alpha.Genre != "Drama" {
+		t.Errorf("Alpha: expected genre Drama, got %q", alpha.Genre)
+	}
+	if alpha.ThumbVideoID != e2.ID {
+		t.Errorf("Alpha: expected thumb video %d, got %d", e2.ID, alpha.ThumbVideoID)
+	}
+	if beta.SeasonCount != 0 || beta.EpisodeCount != 1 {
+		t.Errorf("beta: expected 0 seasons / 1 episode, got %d / %d",
+			beta.SeasonCount, beta.EpisodeCount)
+	}
+	if beta.ThumbVideoID != 0 {
+		t.Errorf("beta: expected no thumb video, got %d", beta.ThumbVideoID)
+	}
+}

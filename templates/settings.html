@@ -62,7 +62,10 @@
     hx-get="/duplicates"
     hx-target="#duplicates-wrap"
     hx-swap="innerHTML"
+    hx-indicator="#duplicates-spinner"
     style="align-self:flex-start">○ Find duplicates</button>
+  <!-- The scan stats every library file, which can take a while on large libraries. -->
+  <span id="duplicates-spinner" class="htmx-indicator" style="font-size:0.78rem;color:#888">Scanning library…</span>
   <div id="duplicates-wrap"></div>
 </div>
 

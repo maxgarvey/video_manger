@@ -132,6 +132,23 @@ type WatchRecord struct {
 	WatchedAt string  // RFC3339 / SQLite datetime string
 }
 
+// WatchedVideo pairs a video with its last resume position.
+type WatchedVideo struct {
+	Video
+	Position float64 // seconds
+}
+
+// ShowSummary aggregates a show's videos for listings like /api/shows.
+// Genre/Channel/ThumbVideoID come from an arbitrary video of the show.
+type ShowSummary struct {
+	Title        string
+	SeasonCount  int
+	EpisodeCount int
+	Genre        string
+	Channel      string
+	ThumbVideoID int64 // 0 when no video has a thumbnail
+}
+
 // Store is the backend-agnostic interface for all persistence operations.
 // Swap implementations (e.g. SQLite → Postgres) by providing a different Store.
 type Store interface {
@@ -165,6 +182,11 @@ type Store interface {
 	ListVideosByRating(ctx context.Context) ([]Video, error)
 	ListVideosByShow(ctx context.Context, showName string) ([]Video, error)
 	GetRandomVideo(ctx context.Context) (Video, error)
+	// ListRecentlyWatched returns up to limit videos ordered by most recent
+	// watch_history entry, each paired with its resume position.
+	ListRecentlyWatched(ctx context.Context, limit int) ([]WatchedVideo, error)
+	// ListShowSummaries returns one aggregate row per show: tag, ordered by title.
+	ListShowSummaries(ctx context.Context) ([]ShowSummary, error)
 	// Lite variants return only the id and title — much cheaper under DB contention.
 	GetNextUnwatchedLite(ctx context.Context, tagID int64) (int64, string, error)
 	GetNextUnwatchedFromSearchLite(ctx context.Context, query string, tagID int64) (int64, string, error)

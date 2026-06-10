@@ -369,6 +369,74 @@ func (s *SQLiteStore) GetRandomVideo(ctx context.Context) (Video, error) {
 	return scanVideoRow(row)
 }
 
+func (s *SQLiteStore) ListRecentlyWatched(ctx context.Context, limit int) ([]WatchedVideo, error) {
+	// watched_at has 1-second resolution; wh.id breaks ties by insert order.
+	rows, err := s.conn.QueryContext(ctx, `
+		SELECT `+videoCols+`, wh.position
+		FROM videos v
+		JOIN watch_history wh ON v.id = wh.video_id
+		ORDER BY wh.watched_at DESC, wh.id DESC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var watched []WatchedVideo
+	for rows.Next() {
+		var wv WatchedVideo
+		v, err := scanVideoRow(rows, &wv.Position)
+		if err != nil {
+			return nil, err
+		}
+		wv.Video = v
+		watched = append(watched, wv)
+	}
+	return watched, rows.Err()
+}
+
+func (s *SQLiteStore) ListShowSummaries(ctx context.Context) ([]ShowSummary, error) {
+	// Genre/channel/thumbnail come from an arbitrary video of the show via
+	// correlated subqueries; the old code took the first video in list order,
+	// which was equally arbitrary.
+	rows, err := s.conn.QueryContext(ctx, `
+		SELECT SUBSTR(t.name, INSTR(t.name,':')+1) AS title,
+		       COUNT(DISTINCT CASE WHEN v.season_number > 0 THEN v.season_number END) AS season_count,
+		       COUNT(v.id) AS episode_count,
+		       COALESCE((SELECT SUBSTR(tg.name, INSTR(tg.name,':')+1)
+		        FROM video_tags vts JOIN video_tags vtg ON vtg.video_id = vts.video_id
+		        JOIN tags tg ON tg.id = vtg.tag_id
+		        WHERE vts.tag_id = t.id AND tg.name LIKE 'genre:%' LIMIT 1), '') AS genre,
+		       COALESCE((SELECT SUBSTR(tc.name, INSTR(tc.name,':')+1)
+		        FROM video_tags vts JOIN video_tags vtc ON vtc.video_id = vts.video_id
+		        JOIN tags tc ON tc.id = vtc.tag_id
+		        WHERE vts.tag_id = t.id AND tc.name LIKE 'channel:%' LIMIT 1), '') AS channel,
+		       COALESCE((SELECT v2.id FROM videos v2
+		        JOIN video_tags vt2 ON vt2.video_id = v2.id
+		        WHERE vt2.tag_id = t.id AND v2.thumbnail_path != '' LIMIT 1), 0) AS thumb_video_id
+		FROM tags t
+		JOIN video_tags vt ON vt.tag_id = t.id
+		JOIN videos v ON v.id = vt.video_id
+		WHERE t.name LIKE 'show:%'
+		GROUP BY t.id
+		ORDER BY title COLLATE NOCASE ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var shows []ShowSummary
+	for rows.Next() {
+		var sh ShowSummary
+		if err := rows.Scan(&sh.Title, &sh.SeasonCount, &sh.EpisodeCount,
+			&sh.Genre, &sh.Channel, &sh.ThumbVideoID); err != nil {
+			return nil, err
+		}
+		shows = append(shows, sh)
+	}
+	return shows, rows.Err()
+}
+
 func (s *SQLiteStore) UpdateVideoName(ctx context.Context, id int64, name string) error {
 	_, err := s.conn.ExecContext(ctx, `UPDATE videos SET display_name = ? WHERE id = ?`, name, id)
 	return err
@@ -630,18 +698,22 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanVideoRow(row rowScanner) (Video, error) {
+// scanVideoRow scans one videoCols row. extra receives any columns the query
+// selects after the videoCols block.
+func scanVideoRow(row rowScanner, extra ...any) (Video, error) {
 	var v Video
 	var dirID sql.NullInt64
 	var showName, genre, actors, studio, channel, videoType, colorLabel, thumbnailPath, watchedAt, airDate sql.NullString
 	var watched int
-	if err := row.Scan(
+	dest := []any{
 		&v.ID, &v.Filename, &dirID, &v.DirectoryPath, &v.DisplayName, &showName, &v.Rating, &v.OriginalFilename,
 		&genre, &v.SeasonNumber, &v.EpisodeNumber, &v.EpisodeTitle, &actors, &studio, &channel, &videoType,
 		&colorLabel,
 		&thumbnailPath, &v.DurationS, &airDate,
 		&watchedAt, &watched,
-	); err != nil {
+	}
+	dest = append(dest, extra...)
+	if err := row.Scan(dest...); err != nil {
 		return Video{}, err
 	}
 	if dirID.Valid {
