@@ -252,12 +252,6 @@ func (s *SQLiteStore) ListVideos(ctx context.Context) ([]Video, error) {
 	return scanVideos(rows)
 }
 
-func (s *SQLiteStore) CountVideos(ctx context.Context) (int, error) {
-	var n int
-	err := s.conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM videos`).Scan(&n)
-	return n, err
-}
-
 func (s *SQLiteStore) ListVideosByTag(ctx context.Context, tagID int64) ([]Video, error) {
 	rows, err := s.conn.QueryContext(ctx, `
 		SELECT v.id, v.filename, v.directory_id, v.directory_path, v.display_name,
@@ -466,107 +460,6 @@ func (s *SQLiteStore) ListVideosByShow(ctx context.Context, showName string) ([]
 	return scanVideos(rows)
 }
 
-// GetNextUnwatched returns the first video (by filename) that has no watch_history
-// entry. If tagID > 0, only videos with that tag are considered.
-func (s *SQLiteStore) GetNextUnwatched(ctx context.Context, tagID int64) (Video, error) {
-	var row *sql.Row
-	if tagID > 0 {
-		row = s.conn.QueryRowContext(ctx, `
-			SELECT v.id, v.filename, v.directory_id, v.directory_path, v.display_name,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt2 ON t.id=vt2.tag_id
-			        WHERE vt2.video_id=v.id AND t.name LIKE 'show:%' LIMIT 1) AS show_name,
-			       v.rating, v.original_filename,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt2 ON t.id=vt2.tag_id
-			        WHERE vt2.video_id=v.id AND t.name LIKE 'genre:%' LIMIT 1) AS genre,
-			       v.season_number,
-			       v.episode_number,
-			       v.episode_title,
-			       (SELECT GROUP_CONCAT(SUBSTR(t.name, INSTR(t.name,':')+1), ', ')
-			        FROM tags t JOIN video_tags vt2 ON t.id=vt2.tag_id
-			        WHERE vt2.video_id=v.id AND t.name LIKE 'actor:%') AS actors,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt2 ON t.id=vt2.tag_id
-			        WHERE vt2.video_id=v.id AND t.name LIKE 'studio:%' LIMIT 1) AS studio,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt2 ON t.id=vt2.tag_id
-			        WHERE vt2.video_id=v.id AND t.name LIKE 'channel:%' LIMIT 1) AS channel,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt2 ON t.id=vt2.tag_id
-			        WHERE vt2.video_id=v.id AND t.name LIKE 'type:%' LIMIT 1) AS video_type,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt2 ON t.id=vt2.tag_id
-			        WHERE vt2.video_id=v.id AND t.name LIKE 'color:%' LIMIT 1) AS color_label,
-			       v.thumbnail_path, v.duration_s, v.air_date,
-			       wh.watched_at, v.watched
-			FROM videos v
-			JOIN video_tags vt ON v.id = vt.video_id
-			LEFT JOIN watch_history wh ON v.id = wh.video_id
-			WHERE vt.tag_id = ? AND v.watched = 0
-			ORDER BY COALESCE(NULLIF(v.display_name,''), v.filename)
-			LIMIT 1
-		`, tagID)
-	} else {
-		row = s.conn.QueryRowContext(ctx, `
-			SELECT v.id, v.filename, v.directory_id, v.directory_path, v.display_name,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-			        WHERE vt.video_id=v.id AND t.name LIKE 'show:%' LIMIT 1) AS show_name,
-			       v.rating, v.original_filename,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-			        WHERE vt.video_id=v.id AND t.name LIKE 'genre:%' LIMIT 1) AS genre,
-			       v.season_number,
-			       v.episode_number,
-			       v.episode_title,
-			       (SELECT GROUP_CONCAT(SUBSTR(t.name, INSTR(t.name,':')+1), ', ')
-			        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-			        WHERE vt.video_id=v.id AND t.name LIKE 'actor:%') AS actors,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-			        WHERE vt.video_id=v.id AND t.name LIKE 'studio:%' LIMIT 1) AS studio,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-			        WHERE vt.video_id=v.id AND t.name LIKE 'channel:%' LIMIT 1) AS channel,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-			        WHERE vt.video_id=v.id AND t.name LIKE 'type:%' LIMIT 1) AS video_type,
-			       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-			        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-			        WHERE vt.video_id=v.id AND t.name LIKE 'color:%' LIMIT 1) AS color_label,
-			       v.thumbnail_path, v.duration_s, v.air_date,
-			       wh.watched_at, v.watched
-			FROM videos v
-			LEFT JOIN watch_history wh ON v.id = wh.video_id
-			WHERE v.watched = 0
-			ORDER BY COALESCE(NULLIF(v.display_name,''), v.filename)
-			LIMIT 1
-		`)
-	}
-	return scanVideoRow(row)
-}
-
-// GetNextUnwatchedFromSearch returns the first unwatched video (alphabetically)
-// that also appears in the SearchVideos results for query.  Using SearchVideos
-// directly guarantees the candidate set is identical to what the user sees in
-// the library panel, avoiding any FTS5 vs LIKE divergence.
-func (s *SQLiteStore) GetNextUnwatchedFromSearch(ctx context.Context, query string, tagID int64) (Video, error) {
-	if query == "" {
-		return s.GetNextUnwatched(ctx, tagID)
-	}
-	videos, err := s.SearchVideos(ctx, query)
-	if err != nil {
-		return Video{}, err
-	}
-	for _, v := range videos {
-		if !v.Watched {
-			return v, nil
-		}
-	}
-	return Video{}, sql.ErrNoRows
-}
-
 // GetNextUnwatchedLite returns only the id and title of the next unwatched
 // video, avoiding the expensive correlated subqueries used by GetNextUnwatched.
 func (s *SQLiteStore) GetNextUnwatchedLite(ctx context.Context, tagID int64) (int64, string, error) {
@@ -768,47 +661,6 @@ func splitActors(actors string) []string {
 		}
 	}
 	return result
-}
-
-func (s *SQLiteStore) ListVideosByMinRating(ctx context.Context, minRating int) ([]Video, error) {
-	rows, err := s.conn.QueryContext(ctx, `
-		SELECT v.id, v.filename, v.directory_id, v.directory_path, v.display_name,
-		       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-		        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-		        WHERE vt.video_id=v.id AND t.name LIKE 'show:%' LIMIT 1) AS show_name,
-		       v.rating, v.original_filename,
-		       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-		        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-		        WHERE vt.video_id=v.id AND t.name LIKE 'genre:%' LIMIT 1) AS genre,
-		       v.season_number,
-		       v.episode_number,
-		       v.episode_title,
-		       (SELECT GROUP_CONCAT(SUBSTR(t.name, INSTR(t.name,':')+1), ', ')
-		        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-		        WHERE vt.video_id=v.id AND t.name LIKE 'actor:%') AS actors,
-		       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-		        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-		        WHERE vt.video_id=v.id AND t.name LIKE 'studio:%' LIMIT 1) AS studio,
-		       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-		        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-		        WHERE vt.video_id=v.id AND t.name LIKE 'channel:%' LIMIT 1) AS channel,
-		       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-		        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-		        WHERE vt.video_id=v.id AND t.name LIKE 'type:%' LIMIT 1) AS video_type,
-		       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-		        FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
-		        WHERE vt.video_id=v.id AND t.name LIKE 'color:%' LIMIT 1) AS color_label,
-		       v.thumbnail_path, v.duration_s, v.air_date,
-		       wh.watched_at, v.watched
-		FROM videos v
-		LEFT JOIN watch_history wh ON v.id = wh.video_id
-		WHERE v.rating >= ?
-		ORDER BY v.rating DESC, COALESCE(NULLIF(v.display_name, ''), v.filename) ASC
-	`, minRating)
-	if err != nil {
-		return nil, err
-	}
-	return scanVideos(rows)
 }
 
 func (s *SQLiteStore) SearchVideos(ctx context.Context, query string) ([]Video, error) {

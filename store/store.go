@@ -91,17 +91,6 @@ var VideoTypes = map[string]string{
 	"YouTube": "#ee2938",
 }
 
-// ValidVideoTypes returns a slice of known type names in iteration order.
-// Note: map iteration order is random, but consumers (templates) may sort if
-// needed.
-func ValidVideoTypes() []string {
-	list := make([]string, 0, len(VideoTypes))
-	for t := range VideoTypes {
-		list = append(list, t)
-	}
-	return list
-}
-
 // IsValidVideoType reports whether the provided type string is known.
 func IsValidVideoType(t string) bool {
 	if t == "" {
@@ -160,7 +149,6 @@ type Store interface {
 	// Video management
 	UpsertVideo(ctx context.Context, dirID int64, dirPath string, filename string) (Video, error)
 	ListVideos(ctx context.Context) ([]Video, error)
-	CountVideos(ctx context.Context) (int, error)
 	ListVideosByTag(ctx context.Context, tagID int64) ([]Video, error)
 	ListVideosByDirectory(ctx context.Context, dirID int64) ([]Video, error)
 	GetVideo(ctx context.Context, id int64) (Video, error)
@@ -172,14 +160,11 @@ type Store interface {
 	DeleteVideo(ctx context.Context, id int64) error
 	UpdateVideoPath(ctx context.Context, id, dirID int64, dirPath, filename string) error
 	UpdateVideoFields(ctx context.Context, id int64, f VideoFields) error
-	ListVideosByMinRating(ctx context.Context, minRating int) ([]Video, error)
 	SearchVideos(ctx context.Context, query string) ([]Video, error)
 	ListVideosByType(ctx context.Context, videoType string) ([]Video, error)
 	ListVideosByRating(ctx context.Context) ([]Video, error)
 	ListVideosByShow(ctx context.Context, showName string) ([]Video, error)
 	GetRandomVideo(ctx context.Context) (Video, error)
-	GetNextUnwatched(ctx context.Context, tagID int64) (Video, error)
-	GetNextUnwatchedFromSearch(ctx context.Context, query string, tagID int64) (Video, error)
 	// Lite variants return only the id and title — much cheaper under DB contention.
 	GetNextUnwatchedLite(ctx context.Context, tagID int64) (int64, string, error)
 	GetNextUnwatchedFromSearchLite(ctx context.Context, query string, tagID int64) (int64, string, error)

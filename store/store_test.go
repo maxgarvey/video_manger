@@ -113,34 +113,6 @@ func TestIsValidVideoType_UnknownType(t *testing.T) {
 	}
 }
 
-// --- ValidVideoTypes ---
-
-func TestValidVideoTypes_ContainsAllKnown(t *testing.T) {
-	types := store.ValidVideoTypes()
-	seen := make(map[string]bool, len(types))
-	for _, t := range types {
-		seen[t] = true
-	}
-	for _, want := range []string{"TV", "Movie", "Concert", "Vlog", "Blog", "YouTube"} {
-		if !seen[want] {
-			t.Errorf("ValidVideoTypes missing %q", want)
-		}
-	}
-}
-
-func TestValidVideoTypes_NoDuplicates(t *testing.T) {
-	types := store.ValidVideoTypes()
-	seen := make(map[string]int)
-	for _, typ := range types {
-		seen[typ]++
-	}
-	for typ, count := range seen {
-		if count > 1 {
-			t.Errorf("ValidVideoTypes: %q appears %d times", typ, count)
-		}
-	}
-}
-
 // --- 15. UpdateVideoFields with AirDate ---
 
 func TestUpdateVideoFields_AirDate(t *testing.T) {
