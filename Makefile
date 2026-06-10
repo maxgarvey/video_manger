@@ -1,4 +1,4 @@
-.PHONY: fmt test build electron electron-dist electron-install roku roku-deploy precommit install-hooks
+.PHONY: fmt test build electron electron-dist electron-install tauri tauri-dist tauri-install roku roku-deploy precommit install-hooks
 
 fmt:
 	gofmt -w -s .
@@ -26,11 +26,28 @@ electron-dist: build
 
 # Build and install the .app to a destination directory.
 # Usage: make electron-install DEST=/Applications
+#        make tauri-install    DEST=/Applications
 DEST ?= $(error DEST is not set — usage: make electron-install DEST=/path/to/dir)
 
 electron-install: electron-dist
-	cp -r "dist/Video Manager.app" "$(DEST)/Video Manager.app"
+	rm -rf "$(DEST)/Video Manager.app"
+	cp -r "dist/mac/Video Manager.app" "$(DEST)/Video Manager.app"
 	@echo "Installed to $(DEST)/Video Manager.app"
+
+# Run the Tauri desktop app (builds the Go binary first).
+tauri: build
+	cargo tauri dev
+
+# Build a distributable .app/.dmg.
+tauri-dist: build
+	cargo tauri build
+
+# Build and install the Tauri .app to a destination directory.
+# Usage: make tauri-install DEST=/Applications
+tauri-install: tauri-dist
+	rm -rf "$(DEST)/Video Manger.app"
+	cp -r "src-tauri/target/release/bundle/macos/Video Manger.app" "$(DEST)/Video Manger.app"
+	@echo "Installed to $(DEST)/Video Manger.app"
 
 # Package the Roku BrightScript channel for sideloading.
 # Roku requires the zip to be rooted at the channel contents (manifest at the

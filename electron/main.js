@@ -2,10 +2,44 @@ const { app, BrowserWindow, dialog } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const net = require('net');
+const fs = require('fs');
 
-const HTTP_PORT = 8080;
-const HTTPS_PORT = 8081;
 const READY_TIMEOUT_MS = 15000;
+
+let httpPort = null;
+let httpsPort = null;
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      server.close(() => resolve(port));
+    });
+    server.on('error', reject);
+  });
+}
+
+if (process.platform === 'darwin') {
+  // Metal ANGLE fails to initialize on Intel Iris GPUs and silently falls back
+  // to SwiftShader (pure software). OpenGL-backed ANGLE is hardware-accelerated
+  // on all Intel Macs and is the correct choice here.
+  app.commandLine.appendSwitch('use-angle', 'gl');
+
+  // Bypass the GPU blocklist so hardware features aren't silently disabled.
+  app.commandLine.appendSwitch('ignore-gpu-blocklist');
+
+  // Silence Chromium's EGL device probe noise (eglQueryDeviceAttribEXT: Bad attribute).
+  // Level 3 = FATAL only; doesn't affect console.log or the Go server's own logs.
+  app.commandLine.appendSwitch('log-level', '3');
+
+  // Enable VideoToolbox hardware decoding for H.264, HEVC, and VP9.
+  app.commandLine.appendSwitch('enable-features',
+    'VideoToolboxVideoDecoder,PlatformHEVCDecoderSupport,VideoToolboxVp9Decoding');
+
+  // Eliminate an extra GPU memory copy per decoded video frame.
+  app.commandLine.appendSwitch('enable-zero-copy');
+}
 
 // Prevent second instances — SQLite WAL doesn't tolerate two writers.
 if (!app.requestSingleInstanceLock()) {
@@ -25,9 +59,27 @@ function getBinaryPath() {
 }
 
 function getDbPath() {
-  // When packaged, userData is ~/Library/Application Support/Video Manager —
+  console.log('[db] process.argv:', process.argv);
+  console.log('[db] VIDEO_MANGER_DB env:', process.env.VIDEO_MANGER_DB ?? '(not set)');
+
+  // Explicit override via env var or --db= argv (allows pointing at an existing DB).
+  if (process.env.VIDEO_MANGER_DB) {
+    const p = process.env.VIDEO_MANGER_DB;
+    console.log('[db] using VIDEO_MANGER_DB:', p, '| exists:', fs.existsSync(p));
+    return p;
+  }
+  const dbArg = process.argv.find(a => a.startsWith('--db='));
+  if (dbArg) {
+    const p = dbArg.slice('--db='.length);
+    console.log('[db] using --db= arg:', p, '| exists:', fs.existsSync(p));
+    return p;
+  }
+
+  // Default: userData is ~/Library/Application Support/Video Manager —
   // a writable directory. cert.pem/key.pem are derived from the same dir.
-  return path.join(app.getPath('userData'), 'video_manger.db');
+  const p = path.join(app.getPath('userData'), 'video_manger.db');
+  console.log('[db] using default userData path:', p, '| exists:', fs.existsSync(p));
+  return p;
 }
 
 function waitForPort(port) {
@@ -55,12 +107,16 @@ function waitForPort(port) {
 function startGoServer() {
   const bin = getBinaryPath();
   const db = getDbPath();
-
-  goProcess = spawn(bin, [
-    `--http-port=${HTTP_PORT}`,
-    `--https-port=${HTTPS_PORT}`,
+  const args = [
+    `--http-port=${httpPort}`,
+    `--https-port=${httpsPort}`,
     `--db=${db}`,
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  ];
+
+  console.log('[server] binary:', bin, '| exists:', fs.existsSync(bin));
+  console.log('[server] args:', args);
+
+  goProcess = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
 
   goProcess.stdout.on('data', (d) => process.stdout.write(d));
   goProcess.stderr.on('data', (d) => process.stderr.write(d));
@@ -88,15 +144,24 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
-    title: 'Video Manager',
+    title: 'Video Manger',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      // Prevent Chromium from degrading media playback when the window loses focus.
+      backgroundThrottling: false,
     },
   });
 
-  mainWindow.loadURL(`http://localhost:${HTTP_PORT}`);
+  mainWindow.loadURL(`http://localhost:${httpPort}`);
   mainWindow.on('closed', () => { mainWindow = null; });
+
+  // Cmd+Option+I — open DevTools for diagnosing GPU/media issues (e.g. chrome://gpu).
+  mainWindow.webContents.on('before-input-event', (_, input) => {
+    if (input.meta && input.alt && input.key === 'i') {
+      mainWindow.webContents.toggleDevTools();
+    }
+  });
 }
 
 // Focus existing window if a second instance is launched.
@@ -107,10 +172,15 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
+  app.getGPUInfo('complete').then(info => {
+    console.log('[gpu] full info:', JSON.stringify(info, null, 2));
+  });
+
+  [httpPort, httpsPort] = await Promise.all([findFreePort(), findFreePort()]);
   startGoServer();
 
   try {
-    await waitForPort(HTTP_PORT);
+    await waitForPort(httpPort);
   } catch (err) {
     dialog.showErrorBox('Startup failed', err.message);
     app.quit();

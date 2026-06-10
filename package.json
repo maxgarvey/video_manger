@@ -1,5 +1,9 @@
 {
   "private": true,
+  "name": "video-manger",
+  "version": "1.0.0",
+  "description": "Self-hosted video library manager",
+  "author": "Max Garvey",
   "main": "electron/main.js",
   "scripts": {
     "test": "vitest run",
@@ -15,7 +19,7 @@
   },
   "build": {
     "appId": "com.maxgarvey.video-manger",
-    "productName": "Video Manager",
+    "productName": "Video Manger",
     "mac": {
       "target": "dmg",
       "category": "public.app-category.entertainment"
