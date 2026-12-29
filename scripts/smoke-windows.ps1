@@ -1,6 +1,6 @@
 # Installs the freshly built app, launches it and plays a video through it.
 $ErrorActionPreference = 'Stop'
-$log = "$env:APPDATA\Video Manger\server.log"
+$log = "$env:APPDATA\video-manger\server.log"
 function Fail($msg) {
   if (Test-Path $log) { Get-Content $log -Tail 40 }
   throw $msg
@@ -77,7 +77,9 @@ foreach ($i in 1..180) {
 }
 Stop-Process $feed -Force
 if (-not $updated) {
-  Get-Content "$env:APPDATA\Video Manger\updater.log" -ErrorAction SilentlyContinue
+  Get-Process "Video Manger", video_manger, "VideoManger-Setup*", elevate -ErrorAction SilentlyContinue | Format-Table Name, Id, StartTime
+  (Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo | Format-List FileVersion, ProductVersion
+  Get-Content "$env:APPDATA\video-manger\updater.log" -ErrorAction SilentlyContinue
   Fail 'update did not install and restart'
 }
 if (@(Invoke-RestMethod "$base/api/videos").Count -ne 1) { Fail 'library lost in the update' }

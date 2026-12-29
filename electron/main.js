@@ -77,8 +77,8 @@ function getDbPath() {
   const dbArg = process.argv.find(a => a.startsWith('--db='));
   if (dbArg) return dbArg.slice('--db='.length);
 
-  // Default: userData — ~/Library/Application Support/Video Manger on macOS,
-  // %APPDATA%\Video Manger on Windows. cert.pem/key.pem are created beside it.
+  // Default: userData — ~/Library/Application Support/video-manger on macOS,
+  // %APPDATA%\video-manger on Windows. cert.pem/key.pem are created beside it.
   const p = path.join(app.getPath('userData'), 'video_manger.db');
   migrateLegacyDb(p);
   return p;
