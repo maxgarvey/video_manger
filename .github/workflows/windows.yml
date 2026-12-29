@@ -75,7 +75,7 @@ jobs:
       - name: Build a newer version to update to
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: npx electron-builder --win --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
+        run: npx electron-builder --win --publish never '-c.extraMetadata.version=99.0.0' '-c.directories.output=dist-next'
 
       - name: Install and try it out
         run: ./scripts/smoke-windows.ps1
