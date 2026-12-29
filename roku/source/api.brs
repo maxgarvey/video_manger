@@ -79,16 +79,22 @@ End Function
 ' urlEncode(s As String) As String
 '
 ' Percent-encodes a string so it is safe to embed in a URL path segment or
-' query value.  Uses roUrlTransfer.Escape() which follows RFC 3986.
+' query value (RFC 3986). Done by hand because roUrlTransfer.Escape() is not
+' available on the render thread, where the UI components build their URLs.
 ' ---------------------------------------------------------------------------
 Function urlEncode(s As String) As String
-    http = CreateObject("roUrlTransfer")
-    If http = Invalid
-        ' Fallback: return the raw string (will break for names with spaces/
-        ' special chars, but is better than crashing).
-        Return s
-    End If
-    Return http.Escape(s)
+    bytes = CreateObject("roByteArray")
+    bytes.FromAsciiString(s) ' UTF-8 bytes
+    hexDigits = "0123456789ABCDEF"
+    out = ""
+    For Each b In bytes
+        If (b >= 48 And b <= 57) Or (b >= 65 And b <= 90) Or (b >= 97 And b <= 122) Or b = 45 Or b = 46 Or b = 95 Or b = 126
+            out = out + Chr(b)
+        Else
+            out = out + "%" + Mid(hexDigits, (b \ 16) + 1, 1) + Mid(hexDigits, (b Mod 16) + 1, 1)
+        End If
+    End For
+    Return out
 End Function
 
 ' ---------------------------------------------------------------------------

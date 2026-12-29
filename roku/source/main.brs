@@ -21,6 +21,8 @@ Sub Main(args As Dynamic)
     ' MainScene is our root SceneGraph component (see components/MainScene.xml).
     scene = screen.CreateScene("MainScene")
     screen.Show()
+    ' Must come after Show(): observing fails before the scene is on screen.
+    scene.ObserveField("exitChannel", port)
 
     ' Standard Roku message loop.  We only need to watch for the screen being
     ' closed (e.g. the user presses Home); all navigation is handled inside the
@@ -34,6 +36,10 @@ Sub Main(args As Dynamic)
                 ' User pressed Home or Back to the home screen.
                 Return
             End If
+        Else If msgType = "roSGNodeEvent"
+            ' Back was pressed on the main menu.
+            screen.Close()
+            Return
         End If
     End While
 End Sub

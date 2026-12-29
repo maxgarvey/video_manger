@@ -111,7 +111,7 @@ These are documented because they caused real bugs and are non-obvious:
 
 | Symptom | Root Cause | Fix |
 |---|---|---|
-| Channel crashes with `&hf4` | `m.top.Exit()` is not a valid call | Use `m.top.exitChannel = True` |
+| Channel crashes with `&hf4` | `m.top.Exit()` is not a valid call | Set the `exitChannel` field, which `main.brs` observes (only possible after `screen.Show()`) |
 | Top-level assignments crash compilation | SceneGraph prohibits top-level code outside functions | Move all initialization into `Sub init()` |
 | `type="dynamic"` field invalid in XML | Not a valid SceneGraph field type | Use `type="string"` and pass raw JSON, parse with `ParseJSON()` |
 | Task node does nothing | Missing `functionName` assignment | Set `m.top.functionName = "runCPUTask"` in `Sub init()` |

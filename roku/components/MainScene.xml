@@ -13,6 +13,11 @@
     {type:"serverSaved", serverURL:"..."}                → save URL, go home
 -->
 <component name="MainScene" extends="Scene">
+    <interface>
+        <!-- Set to True to close the channel; watched by source/main.brs -->
+        <field id="exitChannel" type="boolean" value="false" />
+    </interface>
+
     <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
 
     <children>
