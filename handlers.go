@@ -176,7 +176,7 @@ func findRegisteredDir(dirs []store.Directory, path string) (dirID int64, underL
 		if d.Path == path {
 			return d.ID, true
 		}
-		if strings.HasPrefix(path, d.Path+string(filepath.Separator)) {
+		if strings.HasPrefix(path, strings.TrimSuffix(d.Path, string(filepath.Separator))+string(filepath.Separator)) {
 			return 0, true
 		}
 	}

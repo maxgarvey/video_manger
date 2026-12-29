@@ -13,6 +13,7 @@
 -->
 <component name="ServerSetup" extends="Group">
     <interface>
+        <field id="serverURL" type="string"     value="" />
         <field id="navAction" type="assocarray" alwaysNotify="true" />
         <field id="isActive"  type="boolean"    value="false" onChange="onActivated" />
     </interface>

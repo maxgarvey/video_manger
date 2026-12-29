@@ -27,6 +27,7 @@
 
   <!-- Footer: add + cancel -->
   <div style="padding:0.4rem 0.5rem;border-top:1px solid #2a2a2a;display:flex;gap:0.4rem">
+    {{if not .Drives}}
     <form hx-post="/directories" hx-target="#directories" hx-swap="innerHTML"
       hx-on::after-request="if(event.detail.successful)document.getElementById('dir-browser').remove()"
       style="flex:1;margin:0">
@@ -37,6 +38,7 @@
         + Add "{{base .Path}}"
       </button>
     </form>
+    {{end}}
     <button class="btn-ghost btn-sm" onclick="document.getElementById('dir-browser').remove()"
       style="flex-shrink:0">
       Cancel

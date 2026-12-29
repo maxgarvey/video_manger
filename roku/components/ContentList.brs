@@ -128,7 +128,7 @@ End Sub
 Sub onFetchError()
     msg = m.fetchTask.errMsg
     Print "ContentList: onFetchError msg="; msg
-    m.statusLabel.text = "Error: " + msg
+    m.statusLabel.text = "Can't reach your PC. Press Back, then choose Reconnect to PC."
 End Sub
 
 ' ── Menu mode ─────────────────────────────────────────────────────────────────
@@ -137,7 +137,7 @@ Sub loadMenu()
     m.titleLabel.text = "Video Manger"
     m.statusLabel.text = ""
 
-    labels = ["Recently Watched", "TV Shows", "Movies", "All Videos", "Search", "Random", "Change Server"]
+    labels = ["Recently Watched", "TV Shows", "Movies", "All Videos", "Search", "Random", "Reconnect to PC", "Enter PC Address"]
     m.items = [
         {menuAction: "recent"},
         {menuAction: "shows"},
@@ -145,6 +145,7 @@ Sub loadMenu()
         {menuAction: "videos", videoType: ""},
         {menuAction: "search"},
         {menuAction: "random"},
+        {menuAction: "reconnect"},
         {menuAction: "changeServer"}
     ]
 
@@ -423,6 +424,8 @@ Sub handleMenuSelect(item As Object)
         m.randomTask.ObserveField("result", "onRandomResult")
         m.randomTask.ObserveField("errMsg",  "onRandomError")
         m.randomTask.control = "RUN"
+    Else If action = "reconnect"
+        m.top.navAction = {type: "push", comp: "Connect", params: {}}
     Else If action = "changeServer"
         m.top.navAction = {type: "push", comp: "ServerSetup", params: {}}
     End If
@@ -439,7 +442,7 @@ Sub onRandomResult()
 End Sub
 
 Sub onRandomError()
-    m.statusLabel.text = "Connection error — check server address"
+    m.statusLabel.text = "Can't reach your PC. Choose Reconnect to PC."
 End Sub
 
 ' ── Key handling ──────────────────────────────────────────────────────────────

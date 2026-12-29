@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  DiscoveryTask.xml
+  Finds the Video Manger PC: tries the saved address, then asks the whole
+  network, then sends a wake-up packet and keeps trying for a while.
+
+  Set savedURL / savedMACs, observe url and failed, then control="RUN".
+-->
+<component name="DiscoveryTask" extends="Task">
+    <interface>
+        <field id="savedURL"  type="string" value="" />
+        <field id="savedMACs" type="string" value="" />
+
+        <field id="status" type="string"  value="" />
+        <field id="macs"   type="string"  value="" />
+        <field id="url"    type="string"  value="" />
+        <field id="failed" type="boolean" value="false" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/DiscoveryTask.brs" />
+</component>

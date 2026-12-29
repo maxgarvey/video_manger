@@ -9,14 +9,15 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/maxgarvey/video_manger/hls"
 	"github.com/maxgarvey/video_manger/store"
 )
 
@@ -74,6 +75,15 @@ type server struct {
 	castPostedAt time.Time
 	castLastPoll time.Time // updated on every /roku/poll call
 	castMu       sync.Mutex
+
+	// Playback
+	hls        *hls.Manager // nil when conversion is unavailable
+	media      mediaCache
+	cacheDir   string       // extracted subtitles; "" disables extraction
+	subLocks   sync.Map     // video ID → chan struct{} (one extraction at a time)
+	lastStream atomic.Int64 // unix time of the last playback request
+
+	restrictLAN bool // other devices may watch but not manage; see access.go
 }
 
 // seasonGroup holds videos belonging to a particular season within a show.
@@ -98,7 +108,7 @@ func groupVideosByShowSeason(videos []store.Video) []videoGroup {
 	for _, v := range videos {
 		key := v.ShowName
 		if key == "" {
-			key = filepath.Base(v.DirectoryPath)
+			key = folderLabel(v.DirectoryPath)
 		}
 		gi, ok := idx[key]
 		if !ok {
@@ -132,7 +142,7 @@ func (s *server) authMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/login" || r.URL.Path == "/logout" {
+		if r.URL.Path == "/login" || r.URL.Path == "/logout" || s.rokuAllowed(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -201,6 +211,7 @@ func (s *server) routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	r.Use(s.lanMiddleware)
 	r.Use(s.authMiddleware)
 
 	// Static assets (embedded so the binary works from any working directory)
@@ -219,6 +230,9 @@ func (s *server) routes() http.Handler {
 	r.Get("/video/{id}", s.handleVideoFile)
 	r.Get("/videos/{id}/thumbnail", s.handleServeThumbnail)
 	r.Get("/videos/{id}/subtitles", s.handleServeSubtitles)
+	r.Get("/videos/{id}/subs/{track}.srt", s.handleSubtitleTrack)
+	r.Get("/hls/{id}/{burn}/index.m3u8", s.handleHLSPlaylist)
+	r.Get("/hls/{id}/{burn}/{seg}.ts", s.handleHLSSegment)
 	r.Get("/ytdlp/job/{jobID}/events", s.handleYTDLPJobEvents)
 	r.Get("/videos/{id}/convert/events/{jobID}", s.handleConvertEvents)
 	r.Get("/videos/bulk-move/{jobID}/events", s.handleBulkMoveEvents)
@@ -335,6 +349,7 @@ func (s *server) routes() http.Handler {
 		// ── JSON API (Roku / external clients) ──────────────────────────
 		r.Get("/api/videos", s.handleAPIListVideos)
 		r.Get("/api/videos/{id}", s.handleAPIGetVideo)
+		r.Get("/api/videos/{id}/playback", s.handleAPIPlayback)
 		r.Get("/api/random", s.handleAPIRandom)
 		r.Get("/api/shows", s.handleAPIListShows)
 		r.Get("/api/shows/{show}/seasons", s.handleAPIListSeasons)

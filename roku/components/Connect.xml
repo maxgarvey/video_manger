@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Connect.xml
+  Start screen: finds the PC automatically and moves on to the menu.
+  Offers retry and manual entry when nothing is found.
+-->
+<component name="Connect" extends="Group">
+    <interface>
+        <field id="serverURL"  type="string" value="" />
+        <field id="serverMACs" type="string" value="" />
+        <field id="navAction"  type="assocarray" alwaysNotify="true" />
+        <field id="isActive"   type="boolean" value="false" onChange="onActivated" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Connect.brs" />
+    <children>
+        <Label
+            translation="[0, 380]" width="1920" horizAlign="center"
+            font="font:LargeBoldSystemFont" color="0xFFFFFFFF"
+            text="Video Manger" />
+        <Label
+            id="status"
+            translation="[260, 490]" width="1400" horizAlign="center" wrap="true"
+            font="font:MediumSystemFont" color="0xCCCCCCFF" text="" />
+        <Label
+            id="hint"
+            translation="[260, 700]" width="1400" horizAlign="center"
+            font="font:SmallSystemFont" color="0x888888FF"
+            text="OK  try again      *  type the address      BACK  exit"
+            visible="false" />
+    </children>
+</component>

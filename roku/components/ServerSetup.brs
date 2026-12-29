@@ -12,12 +12,14 @@ Sub init()
     m.errorLabel = m.top.FindNode("errorLabel")
     m.keyboard   = m.top.FindNode("keyboard")
 
-    ' Pre-populate with the default server address.
-    m.keyboard.text = "http://192.168.86.26:8080"
 End Sub
 
 ' Called by MainScene after AppendChild — safe to call SetFocus here.
 Sub onActivated()
+    If m.keyboard.text = ""
+        m.keyboard.text = m.top.serverURL
+        If m.keyboard.text = "" Then m.keyboard.text = "http://192.168."
+    End If
     m.keyboard.SetFocus(True)
 End Sub
 

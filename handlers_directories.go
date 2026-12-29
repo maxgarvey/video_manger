@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -49,7 +50,7 @@ func (s *server) importFile(ctx context.Context, dir store.Directory, fh io.Read
 	if err != nil {
 		slog.Warn("import: upsert video failed", "dir", dir.Path, "filename", savedName, "err", err)
 	} else {
-		dirTag, err := s.store.UpsertTag(ctx, filepath.Base(dir.Path))
+		dirTag, err := s.store.UpsertTag(ctx, folderLabel(dir.Path))
 		if err == nil {
 			_ = s.store.TagVideo(ctx, v.ID, dirTag.ID)
 		}
@@ -178,6 +179,10 @@ func (s *server) handleDirectoryOptions(w http.ResponseWriter, r *http.Request) 
 // the updated directory list (which shows a spinner for the in-progress dir).
 // It is the shared tail of handleAddDirectory and handleCreateDirectory.
 func (s *server) addAndSyncDir(w http.ResponseWriter, r *http.Request, path string) {
+	if len(path) == 2 && path[1] == ':' {
+		path += string(filepath.Separator) // "D:" alone means the current folder on D
+	}
+	path = filepath.Clean(path)
 	d, err := s.store.AddDirectory(r.Context(), path)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -197,15 +202,9 @@ func (s *server) handleCreateDirectory(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "path required", http.StatusBadRequest)
 		return
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		http.Error(w, "cannot determine home directory", http.StatusInternalServerError)
-		return
-	}
 	cleaned := filepath.Clean(path)
-	rel, relErr := filepath.Rel(home, cleaned)
-	if relErr != nil || strings.HasPrefix(rel, "..") {
-		http.Error(w, "path must be inside your home directory", http.StatusForbidden)
+	if !pathAllowed(cleaned) {
+		http.Error(w, "path must be inside your home directory or on a local drive", http.StatusForbidden)
 		return
 	}
 	if err := os.MkdirAll(cleaned, 0755); err != nil {
@@ -315,40 +314,75 @@ func (s *server) handleCreateSubfolder(w http.ResponseWriter, r *http.Request) {
 	s.addAndSyncDir(w, r, path)
 }
 
-// handleBrowseFS lists the immediate visible subdirectories of a path.
-// It is used by the folder-picker UI in the library sidebar.
-// The path defaults to the user's home directory when not supplied.
-// Browsing is restricted to the home-directory subtree to limit filesystem
-// exposure.  Symlinks are resolved via filepath.EvalSymlinks before the
-// boundary check so that a symlink inside home pointing outside cannot be
-// used to escape the restriction.
+// drivesPath is the pseudo-path for the list of drives on Windows.
+const drivesPath = "This PC"
+
+// windowsDrives returns the roots of all ready drives, e.g. `C:\`, `D:\`.
+func windowsDrives() []string {
+	var drives []string
+	for c := 'A'; c <= 'Z'; c++ {
+		root := string(c) + `:\`
+		if _, err := os.Stat(root); err == nil {
+			drives = append(drives, root)
+		}
+	}
+	return drives
+}
+
+// pathAllowed reports whether the folder picker may show or create path. On
+// Windows that is any local drive (movies usually live on D: or E:); elsewhere
+// it is the home directory. Symlinks must already be resolved by the caller.
+func pathAllowed(path string) bool {
+	if runtime.GOOS == "windows" {
+		vol := filepath.VolumeName(path)
+		return len(vol) == 2 && vol[1] == ':' && filepath.IsAbs(path)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		if rel, err := filepath.Rel(real, path); err == nil && !strings.HasPrefix(rel, "..") {
+			return true
+		}
+	}
+	rel, err := filepath.Rel(home, path)
+	return err == nil && !strings.HasPrefix(rel, "..")
+}
+
+type dirBrowserData struct {
+	Path    string
+	Parent  string
+	Entries []string
+	Drives  bool // listing drives: nothing to add at this level
+}
+
+// handleBrowseFS lists the immediate visible subdirectories of a path for the
+// folder picker. It starts at the drive list on Windows and at the home
+// directory elsewhere, and is limited to pathAllowed locations. Symlinks are
+// resolved first so one cannot be used to escape.
 func (s *server) handleBrowseFS(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if runtime.GOOS == "windows" && (path == "" || path == drivesPath) {
+		render(w, "dir_browser.html", dirBrowserData{Path: drivesPath, Entries: windowsDrives(), Drives: true})
+		return
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		home = "/"
 	}
-	// Resolve symlinks in home itself (rare but possible on macOS with /private).
 	if realHome, err2 := filepath.EvalSymlinks(home); err2 == nil {
 		home = realHome
 	}
-
-	path := r.URL.Query().Get("path")
 	if path == "" {
 		path = home
 	}
-	path = filepath.Clean(path)
-
-	// Resolve symlinks so a symlink inside home pointing outside cannot be
-	// used to read arbitrary directories.
-	realPath, err := filepath.EvalSymlinks(path)
+	realPath, err := filepath.EvalSymlinks(filepath.Clean(path))
 	if err != nil {
 		http.Error(w, "cannot resolve path: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-
-	// Reject paths outside the home directory.
-	rel, err := filepath.Rel(home, realPath)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	if !pathAllowed(realPath) {
 		http.Error(w, "path is outside the allowed directory", http.StatusForbidden)
 		return
 	}
@@ -361,24 +395,21 @@ func (s *server) handleBrowseFS(w http.ResponseWriter, r *http.Request) {
 
 	var dirs []string
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || isSystemDir(e.Name()) {
 			continue
 		}
 		dirs = append(dirs, filepath.Join(realPath, e.Name()))
 	}
 
 	parent := filepath.Dir(realPath)
-	if parent == realPath || parent == home { // already at root or at home boundary
-		parent = ""
+	switch {
+	case runtime.GOOS == "windows" && parent == realPath:
+		parent = drivesPath
+	case runtime.GOOS != "windows" && (parent == realPath || realPath == home):
+		parent = "" // already at the boundary
 	}
 
-	data := struct {
-		Path    string
-		Parent  string
-		Entries []string
-	}{realPath, parent, dirs}
-
-	render(w, "dir_browser.html", data)
+	render(w, "dir_browser.html", dirBrowserData{Path: realPath, Parent: parent, Entries: dirs})
 }
 
 // ── yt-dlp download ───────────────────────────────────────────────────────────

@@ -88,7 +88,13 @@ func Write(path string, u Updates) error {
 	tmp.Close()
 	defer os.Remove(tmpPath) // no-op if Rename succeeds
 
-	args := []string{"-i", path, "-codec", "copy", "-map_metadata", "0", "-y"}
+	// Map every stream explicitly: ffmpeg's default selection keeps only one
+	// audio and one subtitle track, which would silently strip the others.
+	args := []string{
+		"-i", path,
+		"-map", "0:v?", "-map", "0:a?", "-map", "0:s?", "-map", "0:t?",
+		"-codec", "copy", "-map_metadata", "0", "-y",
+	}
 	meta := func(k, v string) { args = append(args, "-metadata", k+"="+v) }
 	if u.Title != nil {
 		meta("title", *u.Title)

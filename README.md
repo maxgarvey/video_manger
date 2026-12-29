@@ -11,6 +11,30 @@ browser-based media library — no external media players, no cloud, no fuss.
 
 ---
 
+## Watch your PC's movies on a Roku
+
+1. On the Windows 10/11 PC, run `VideoManger-Setup-x.y.z.exe` and pick your
+   movie folder when asked. It isn't code-signed, so SmartScreen will warn:
+   choose *More info → Run anyway*.
+2. Sideload the Roku channel (`make roku-deploy`, see [roku/README.md](roku/README.md)).
+3. Open the channel. It finds the PC by itself.
+
+The app stays in the system tray, starts when you sign in and keeps the PC
+awake; both can be switched off from the tray icon. Formats the Roku can't play
+are converted on the fly, using the graphics card when possible. On the Roku,
+press `*` to switch subtitles. Tracks inside the movie, `Movie.srt`,
+`Movie.en.srt` and a `Subs` folder are all recognised.
+
+Other devices on your network can browse and watch, but the library can only be
+changed on the PC itself. Start the server with `-password` to manage it from
+elsewhere after logging in, or `-lan-manage` for the old open behaviour. With a
+password set, the Roku can still browse and play while Roku support is enabled.
+
+To let the Roku wake a sleeping PC, enable Wake-on-LAN in the PC's BIOS and
+network adapter settings (wired connections only, on most PCs).
+
+---
+
 ## What it does
 
 Point it at a folder. Open a browser. Watch your videos.
@@ -148,4 +172,5 @@ npm test        # vitest — JS unit tests for static/js
 ```
 
 Desktop app targets: `make electron`, `make electron-dist`,
-`make electron-install DEST=/Applications` (and `tauri` equivalents).
+`make electron-install DEST=/Applications`. The Windows installer is built by
+`.github/workflows/windows.yml`.

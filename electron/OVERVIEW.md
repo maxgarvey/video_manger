@@ -15,12 +15,16 @@ The Go server is a headless process — users normally start it from a terminal 
 ### Startup
 
 1. `app.requestSingleInstanceLock()` — prevents a second instance (two writers against the same SQLite WAL file would corrupt the database). If a second instance is launched, it focuses the existing window instead.
-2. `findFreePort()` ×2 — the OS assigns two free ephemeral ports at launch (no fixed 8080/8081, so the app coexists with a separately running server). Note: a dynamically chosen HTTP port means the Roku channel cannot rely on a well-known address while running under Electron.
-3. `startGoServer()` — spawns the `video_manger` binary as a child process with explicit flags:
-   - `--http-port=<free port>` / `--https-port=<free port>`
-   - `--db=<userData>/video_manger.db` (writable directory; see DB Path below)
-4. `waitForPort(httpPort)` — polls the chosen port every 250 ms until the Go server accepts connections (15 s timeout). Shows an error dialog and quits if the deadline is exceeded.
-5. `createWindow()` — opens a 1400×900 `BrowserWindow` loading `http://localhost:<httpPort>`. Plain HTTP is used so there is no self-signed certificate warning inside the Electron window. `backgroundThrottling` is disabled so video keeps playing when the window loses focus.
+2. `findPorts()` (`net.js`) — uses 8080/8081, or the next free pair from a short list, so the Roku finds the server at a stable address.
+3. `startGoServer()` — spawns the server with `--exit-with-parent`; its output goes to `<userData>/server.log`. It is restarted if it crashes. The bundled `resources/bin` (ffmpeg) is put first on `PATH`.
+4. `waitForServer()` — polls `/info` for up to 30 s.
+5. `showWindow()` — loads `http://localhost:<port>`. Plain HTTP avoids the certificate warning.
+
+### Windows
+
+The app lives in the tray: closing the window leaves the server running. On first launch it asks for a movie folder and registers itself to start at sign-in with `--hidden`. "Keep this PC awake" (default on) uses `powerSaveBlocker`. Preferences are in `<userData>/desktop.json`.
+
+`build/installer.nsh` adds a firewall rule limited to the local subnet.
 
 ### macOS GPU / Media Switches
 
@@ -38,16 +42,16 @@ Cmd+Option+I toggles DevTools for diagnosing GPU/media issues (`chrome://gpu`).
 
 ### Shutdown
 
-`app.on('before-quit')` sends `SIGTERM` to the Go process, which triggers its graceful shutdown handler (2 s drain, then close). The Go server saves sessions to the DB before exiting so logins persist across app restarts.
+`app.on('before-quit')` closes the server's stdin, which triggers its graceful shutdown (2 s drain, then close). Windows has no SIGTERM, and this also covers the wrapper crashing. The Go server saves sessions to the DB before exiting so logins persist across app restarts.
 
 ### Error Handling
 
 | Condition | Behavior |
 |---|---|
 | Binary not found (`ENOENT`) | Error dialog: "Run `make build` first" |
-| Server doesn't bind in 15 s | Error dialog: port may already be in use |
-| Server exits unexpectedly | Error dialog with exit code; app quits |
-| Normal shutdown (SIGTERM / exit 0) | Silent |
+| Server doesn't answer in 30 s | Error dialog, then quit |
+| Server exits unexpectedly | Restarted; error dialog after 5 exits in 10 minutes |
+| Normal shutdown | Silent |
 
 ## Binary Location
 
@@ -80,19 +84,7 @@ The Go server generates `cert.pem` and `key.pem` in the same directory as the DB
 | `make electron-dist` | Build Go binary → `npm run dist` → `dist/Video Manger.dmg` |
 | `make electron-install DEST=/Applications` | Build + dist + install `.app` to destination |
 
-### electron-builder Config (`package.json` → `"build"`)
-
-```json
-{
-  "appId": "com.maxgarvey.video-manger",
-  "productName": "Video Manger",
-  "mac": { "target": "dmg", "category": "public.app-category.entertainment" },
-  "files": ["electron/**/*"],
-  "extraResources": [{ "from": "video_manger", "to": "video_manger" }]
-}
-```
-
-`extraResources` copies the compiled Go binary into the `.app` bundle while preserving execute permissions.
+The electron-builder configuration is in `package.json` under `"build"`.
 
 ## References
 

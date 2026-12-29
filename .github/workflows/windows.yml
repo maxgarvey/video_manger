@@ -1,0 +1,75 @@
+name: Windows installer
+
+on:
+  push:
+    branches: [main, windows-roku]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Newer ffmpeg releases may need NVIDIA drivers that no longer exist for older
+  # cards such as the GTX 10 series, so test on real hardware before upgrading.
+  FFMPEG_VERSION: 8.0.1
+  FFMPEG_SHA256: e2aaeaa0fdbc397d4794828086424d4aaa2102cef1fb6874f6ffd29c0b88b673
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Fetch ffmpeg
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = "ffmpeg-$env:FFMPEG_VERSION-essentials_build"
+          $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest "https://github.com/GyanD/codexffmpeg/releases/download/$env:FFMPEG_VERSION/$name.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:FFMPEG_SHA256) { throw 'ffmpeg checksum mismatch' }
+          Expand-Archive $zip "$env:RUNNER_TEMP\ffmpeg"
+          $src = "$env:RUNNER_TEMP\ffmpeg\$name"
+          New-Item -ItemType Directory -Force build\win\bin | Out-Null
+          Copy-Item "$src\bin\ffmpeg.exe", "$src\bin\ffprobe.exe" build\win\bin
+          Copy-Item "$src\LICENSE" build\win\bin\FFMPEG-LICENSE.txt
+          "FFmpeg $env:FFMPEG_VERSION, licensed under the GPL v3. Source: https://github.com/FFmpeg/FFmpeg/tree/n$env:FFMPEG_VERSION" |
+            Out-File build\win\bin\FFMPEG-SOURCE.txt -Encoding utf8
+          "$PWD\build\win\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Test
+        run: go test ./... -timeout 900s
+
+      - name: Build server
+        env:
+          CGO_ENABLED: 0
+        run: go build -trimpath -ldflags "-s -w" -o build/win/video_manger.exe .
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Build installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npx electron-builder --win --publish never
+
+      - name: Install and try it out
+        run: ./scripts/smoke-windows.ps1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: VideoManger-Setup
+          path: dist/VideoManger-Setup-*.exe
+          if-no-files-found: error

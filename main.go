@@ -10,10 +10,12 @@ import (
 	"flag"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
@@ -26,6 +28,7 @@ import (
 	"github.com/grandcat/zeroconf"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/maxgarvey/video_manger/hls"
 	"github.com/maxgarvey/video_manger/store"
 )
 
@@ -36,7 +39,7 @@ var templateFS embed.FS
 var staticFS embed.FS
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
-	"base":    filepath.Base,
+	"base":    folderLabel,
 	"reltime": reltime,
 	"typeColor": func(videoType string) string {
 		if videoType == "" {
@@ -168,6 +171,9 @@ func main() {
 	httpPort := flag.String("http-port", "8080", "plain HTTP port (for Roku and other LAN devices)")
 	httpsPort := flag.String("https-port", "8081", "HTTPS/HTTP2 port (for browser)")
 	password := flag.String("password", "", "optional password to protect the UI (leave empty for no auth)")
+	enableRoku := flag.Bool("enable-roku", false, "turn on Roku support the first time this library is opened")
+	lanManage := flag.Bool("lan-manage", false, "let other devices on the network change the library without a password")
+	exitWithParent := flag.Bool("exit-with-parent", false, "shut down when standard input closes (used by the desktop app)")
 	flag.Parse()
 
 	s, err := store.NewSQLite(*dbPath)
@@ -205,6 +211,28 @@ func main() {
 		slog.Info("password protection enabled")
 	}
 
+	srv.restrictLAN = !*lanManage
+
+	// Temporary segments and extracted subtitles live beside the database.
+	srv.cacheDir = filepath.Join(dbDir, "cache")
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		if mgr, err := hls.NewManager(filepath.Join(srv.cacheDir, "hls-"+*httpPort)); err != nil {
+			slog.Warn("video conversion unavailable", "err", err)
+		} else {
+			srv.hls = mgr
+			go mgr.Encoder() // probe now so the first movie starts quickly
+		}
+	}
+
+	if *enableRoku {
+		// Only once, so that switching it off in Settings sticks.
+		if done, _ := s.GetSetting(context.Background(), "roku_auto_enabled"); done != "true" {
+			if err := s.SaveSettings(context.Background(), map[string]string{"roku_enabled": "true", "roku_auto_enabled": "true"}); err != nil {
+				slog.Warn("could not enable Roku support", "err", err)
+			}
+		}
+	}
+
 	// Restore persisted sessions so logins survive a server restart.
 	if savedSessions, err := srv.store.LoadSessions(context.Background()); err == nil {
 		srv.sessions = savedSessions
@@ -237,9 +265,23 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *exitWithParent {
+		// Windows has no SIGTERM. The desktop app holds our stdin open, so it
+		// closing (even through a crash) is the signal to shut down.
+		go func() {
+			io.Copy(io.Discard, os.Stdin) //nolint:errcheck
+			stop()
+		}()
+	}
 
 	go srv.startLibraryPoller(ctx)
 	go srv.startSessionPruner(ctx)
+	if srv.hls != nil {
+		go srv.startSubtitlePreparer(ctx)
+	}
+	if rokuEnabled == "true" {
+		go startDiscovery(ctx, *httpPort)
+	}
 
 	routes := srv.routes()
 
@@ -248,6 +290,7 @@ func main() {
 	go func() {
 		if err := plainSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("HTTP server error", "err", err)
+			os.Exit(1) // without this port nothing works; let the desktop app report it
 		}
 	}()
 
@@ -275,6 +318,9 @@ func main() {
 	// the full timeout, so we close immediately after the grace period.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+	if srv.hls != nil {
+		srv.hls.Close()
+	}
 	plainSrv.Shutdown(shutdownCtx) //nolint:errcheck
 	if err := tlsSrv.Shutdown(shutdownCtx); err != nil {
 		tlsSrv.Close() //nolint:errcheck

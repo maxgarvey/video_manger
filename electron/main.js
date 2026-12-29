@@ -1,24 +1,23 @@
-const { app, BrowserWindow, dialog } = require('electron');
+// Desktop wrapper: runs the Go server, shows its web UI in a window and, on
+// Windows, lives in the tray so the Roku can reach the library at any time.
+const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, powerSaveBlocker, shell } = require('electron');
 const { spawn } = require('child_process');
-const path = require('path');
-const net = require('net');
 const fs = require('fs');
+const path = require('path');
+const { findPorts, request } = require('./net');
 
-const READY_TIMEOUT_MS = 15000;
+const IS_WIN = process.platform === 'win32';
+const READY_TIMEOUT_MS = 30000;
+const MAX_RESTARTS = 5; // within RESTART_WINDOW_MS
+const RESTART_WINDOW_MS = 10 * 60 * 1000;
 
-let httpPort = null;
-let httpsPort = null;
-
-function findFreePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.listen(0, '127.0.0.1', () => {
-      const port = server.address().port;
-      server.close(() => resolve(port));
-    });
-    server.on('error', reject);
-  });
-}
+let ports = null; // { http, https }
+let mainWindow = null;
+let tray = null;
+let goProcess = null;
+let quitting = false;
+let awakeBlocker = null;
+let restarts = [];
 
 if (process.platform === 'darwin') {
   // Metal ANGLE fails to initialize on Intel Iris GPUs and silently falls back
@@ -47,39 +46,40 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
-let mainWindow = null;
-let goProcess = null;
+// ── Preferences ──────────────────────────────────────────────────────────────
+
+const prefsPath = () => path.join(app.getPath('userData'), 'desktop.json');
+
+function readPrefs() {
+  try {
+    return JSON.parse(fs.readFileSync(prefsPath(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function writePrefs(changes) {
+  fs.writeFileSync(prefsPath(), JSON.stringify({ ...readPrefs(), ...changes }, null, 2));
+}
+
+// ── Go server ────────────────────────────────────────────────────────────────
 
 function getBinaryPath() {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, 'video_manger');
-  }
+  const name = IS_WIN ? 'video_manger.exe' : 'video_manger';
   // Development: binary is in the repo root (built by `make build`).
-  return path.join(__dirname, '..', 'video_manger');
+  return app.isPackaged ? path.join(process.resourcesPath, name) : path.join(__dirname, '..', name);
 }
 
 function getDbPath() {
-  console.log('[db] process.argv:', process.argv);
-  console.log('[db] VIDEO_MANGER_DB env:', process.env.VIDEO_MANGER_DB ?? '(not set)');
-
   // Explicit override via env var or --db= argv (allows pointing at an existing DB).
-  if (process.env.VIDEO_MANGER_DB) {
-    const p = process.env.VIDEO_MANGER_DB;
-    console.log('[db] using VIDEO_MANGER_DB:', p, '| exists:', fs.existsSync(p));
-    return p;
-  }
+  if (process.env.VIDEO_MANGER_DB) return process.env.VIDEO_MANGER_DB;
   const dbArg = process.argv.find(a => a.startsWith('--db='));
-  if (dbArg) {
-    const p = dbArg.slice('--db='.length);
-    console.log('[db] using --db= arg:', p, '| exists:', fs.existsSync(p));
-    return p;
-  }
+  if (dbArg) return dbArg.slice('--db='.length);
 
-  // Default: userData is ~/Library/Application Support/Video Manger —
-  // a writable directory. cert.pem/key.pem are derived from the same dir.
+  // Default: userData — ~/Library/Application Support/Video Manger on macOS,
+  // %APPDATA%\Video Manger on Windows. cert.pem/key.pem are created beside it.
   const p = path.join(app.getPath('userData'), 'video_manger.db');
   migrateLegacyDb(p);
-  console.log('[db] using default userData path:', p, '| exists:', fs.existsSync(p));
   return p;
 }
 
@@ -88,80 +88,119 @@ function getDbPath() {
 // the old location the first time the new location is empty.
 function migrateLegacyDb(newDb) {
   if (fs.existsSync(newDb)) return;
-  const oldDir = path.join(path.dirname(app.getPath('userData')), 'Video Manager');
-  const oldDb = path.join(oldDir, 'video_manger.db');
+  const oldDb = path.join(path.dirname(app.getPath('userData')), 'Video Manager', 'video_manger.db');
   if (!fs.existsSync(oldDb)) return;
-  console.log('[db] migrating DB from legacy userData dir:', oldDir);
   for (const suffix of ['', '-wal', '-shm']) {
-    if (fs.existsSync(oldDb + suffix)) {
-      fs.copyFileSync(oldDb + suffix, newDb + suffix);
-    }
+    if (fs.existsSync(oldDb + suffix)) fs.copyFileSync(oldDb + suffix, newDb + suffix);
   }
 }
 
-function waitForPort(port) {
-  return new Promise((resolve, reject) => {
-    const deadline = Date.now() + READY_TIMEOUT_MS;
-    function attempt() {
-      const sock = net.createConnection({ port, host: '127.0.0.1' });
-      sock.once('connect', () => { sock.destroy(); resolve(); });
-      sock.once('error', () => {
-        sock.destroy();
-        if (Date.now() >= deadline) {
-          reject(new Error(
-            `Server did not start on port ${port} within ${READY_TIMEOUT_MS / 1000}s.\n` +
-            `Port may already be in use. Check that no other instance is running.`
-          ));
-          return;
-        }
-        setTimeout(attempt, 250);
-      });
-    }
-    attempt();
-  });
+function openLog() {
+  const p = path.join(app.getPath('userData'), 'server.log');
+  try {
+    if (fs.statSync(p).size > 5 * 1024 * 1024) fs.renameSync(p, p + '.old');
+  } catch { /* first run */ }
+  return fs.createWriteStream(p, { flags: 'a' });
 }
 
 function startGoServer() {
   const bin = getBinaryPath();
-  const db = getDbPath();
   const args = [
-    `--http-port=${httpPort}`,
-    `--https-port=${httpsPort}`,
-    `--db=${db}`,
+    `--http-port=${ports.http}`,
+    `--https-port=${ports.https}`,
+    `--db=${getDbPath()}`,
+    // The server shuts down cleanly when its stdin closes. Windows has no
+    // SIGTERM, and this also covers this process crashing.
+    '--exit-with-parent',
   ];
+  if (IS_WIN) args.push('--enable-roku');
 
-  console.log('[server] binary:', bin, '| exists:', fs.existsSync(bin));
-  console.log('[server] args:', args);
+  // Bundled ffmpeg first, then whatever is installed. Windows environment keys
+  // are case-insensitive but a copied object isn't, so reuse the existing key.
+  const env = { ...process.env };
+  const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path') || 'PATH';
+  const extra = [path.join(process.resourcesPath, 'bin')];
+  // Apps opened from Finder don't inherit the shell's PATH.
+  if (process.platform === 'darwin') extra.push('/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin');
+  env[pathKey] = [...extra, env[pathKey]].filter(Boolean).join(path.delimiter);
 
-  goProcess = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const log = openLog();
+  const child = spawn(bin, args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  goProcess = child;
+  child.stdin.on('error', () => {}); // closed by the server exiting first
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on('data', d => {
+      process.stdout.write(d);
+      log.write(d);
+    });
+  }
 
-  goProcess.stdout.on('data', (d) => process.stdout.write(d));
-  goProcess.stderr.on('data', (d) => process.stderr.write(d));
-
-  goProcess.on('error', (err) => {
+  child.on('error', err => {
     const msg = err.code === 'ENOENT'
       ? `Binary not found at:\n${bin}\n\nRun "make build" first.`
       : err.message;
-    dialog.showErrorBox('Failed to start video_manger', msg);
+    dialog.showErrorBox('Failed to start Video Manger', msg);
+    goProcess = null;
     app.quit();
   });
 
-  goProcess.on('exit', (code, signal) => {
-    // Normal shutdown path: before-quit sends SIGTERM; Go exits 0 or with signal.
-    if (signal === 'SIGTERM' || code === 0) return;
-    dialog.showErrorBox(
-      'video_manger stopped unexpectedly',
-      `Exit code: ${code ?? '—'}  signal: ${signal ?? '—'}`
-    );
-    app.quit();
+  child.on('exit', (code, signal) => {
+    log.end();
+    goProcess = null;
+    if (quitting) return;
+    const now = Date.now();
+    restarts = restarts.filter(t => now - t < RESTART_WINDOW_MS);
+    if (restarts.length >= MAX_RESTARTS) {
+      dialog.showErrorBox('Video Manger keeps stopping',
+        `Exit code: ${code ?? '—'}  signal: ${signal ?? '—'}\n\nDetails are in:\n${path.join(app.getPath('userData'), 'server.log')}`);
+      app.quit();
+      return;
+    }
+    restarts.push(now);
+    setTimeout(async () => {
+      if (quitting) return;
+      startGoServer();
+      if (await waitForServer() && mainWindow) mainWindow.reload();
+    }, 1500);
   });
 }
 
-function createWindow() {
+async function waitForServer() {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    try {
+      const res = await request(ports.http, 'GET', '/info');
+      if (res.status === 200 || res.status === 302) return true;
+    } catch { /* not up yet */ }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  return false;
+}
+
+function stopGoServer() {
+  return new Promise(resolve => {
+    const child = goProcess;
+    if (!child) return resolve();
+    const timer = setTimeout(() => { child.kill(); resolve(); }, 6000);
+    child.once('exit', () => { clearTimeout(timer); resolve(); });
+    child.stdin.end();
+  });
+}
+
+// ── Window ───────────────────────────────────────────────────────────────────
+
+function showWindow() {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    return;
+  }
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
     title: 'Video Manger',
+    autoHideMenuBar: true,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -169,53 +208,147 @@ function createWindow() {
       backgroundThrottling: false,
     },
   });
+  mainWindow.loadURL(`http://localhost:${ports.http}`);
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+    if (IS_WIN && tray && !quitting && !readPrefs().toldAboutTray) {
+      writePrefs({ toldAboutTray: true });
+      tray.displayBalloon({
+        title: 'Video Manger is still running',
+        content: 'Your Roku can keep playing. Right-click this icon to quit.',
+      });
+    }
+  });
 
-  mainWindow.loadURL(`http://localhost:${httpPort}`);
-  mainWindow.on('closed', () => { mainWindow = null; });
-
-  // Cmd+Option+I — open DevTools for diagnosing GPU/media issues (e.g. chrome://gpu).
+  // Cmd+Option+I / Ctrl+Alt+I — open DevTools for diagnosing GPU/media issues.
   mainWindow.webContents.on('before-input-event', (_, input) => {
-    if (input.meta && input.alt && input.key === 'i') {
+    if ((input.meta || input.control) && input.alt && input.key.toLowerCase() === 'i') {
       mainWindow.webContents.toggleDevTools();
     }
   });
 }
 
-// Focus existing window if a second instance is launched.
-app.on('second-instance', () => {
-  if (!mainWindow) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.focus();
-});
+async function chooseFolder() {
+  const result = await dialog.showOpenDialog({
+    title: 'Choose the folder with your movies',
+    buttonLabel: 'Use this folder',
+    properties: ['openDirectory'],
+  });
+  if (result.canceled || !result.filePaths.length) return;
+  try {
+    const res = await request(ports.http, 'POST', '/directories',
+      new URLSearchParams({ path: result.filePaths[0] }).toString());
+    if (res.status !== 200) throw new Error(res.body.trim() || `status ${res.status}`);
+    if (mainWindow) mainWindow.reload();
+  } catch (err) {
+    dialog.showErrorBox('Could not add that folder', err.message);
+  }
+}
+
+async function hasFolders() {
+  try {
+    const res = await request(ports.http, 'GET', '/api/directories');
+    return res.status !== 200 || (JSON.parse(res.body) || []).length > 0;
+  } catch {
+    return true; // don't nag when unsure
+  }
+}
+
+// ── Always-on behaviour (Windows) ────────────────────────────────────────────
+
+const LOGIN_ARGS = ['--hidden'];
+
+const startsAtLogin = () => app.getLoginItemSettings({ args: LOGIN_ARGS }).openAtLogin;
+const setStartAtLogin = on => app.setLoginItemSettings({ openAtLogin: on, args: LOGIN_ARGS });
+
+function setKeepAwake(on) {
+  if (on && awakeBlocker === null) {
+    // Stops the PC from sleeping; the screen may still turn off.
+    awakeBlocker = powerSaveBlocker.start('prevent-app-suspension');
+  } else if (!on && awakeBlocker !== null) {
+    powerSaveBlocker.stop(awakeBlocker);
+    awakeBlocker = null;
+  }
+}
+
+function createTray() {
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'tray.png'));
+  tray = new Tray(icon);
+  tray.setToolTip('Video Manger');
+  tray.on('click', showWindow);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Video Manger', click: showWindow },
+    { label: 'Add movie folder…', click: chooseFolder },
+    { type: 'separator' },
+    {
+      label: 'Start when I sign in',
+      type: 'checkbox',
+      checked: startsAtLogin(),
+      click: item => setStartAtLogin(item.checked),
+    },
+    {
+      label: 'Keep this PC awake',
+      type: 'checkbox',
+      checked: readPrefs().keepAwake !== false,
+      click: item => {
+        writePrefs({ keepAwake: item.checked });
+        setKeepAwake(item.checked);
+      },
+    },
+    { type: 'separator' },
+    { label: 'Quit', click: () => app.quit() },
+  ]));
+}
+
+// ── App lifecycle ────────────────────────────────────────────────────────────
+
+app.on('second-instance', () => { if (ports) showWindow(); });
 
 app.whenReady().then(async () => {
-  app.getGPUInfo('complete').then(info => {
-    console.log('[gpu] full info:', JSON.stringify(info, null, 2));
-  });
-
-  [httpPort, httpsPort] = await Promise.all([findFreePort(), findFreePort()]);
+  // Fixed ports, so the Roku and bookmarks keep working between launches.
+  ports = await findPorts();
   startGoServer();
-
-  try {
-    await waitForPort(httpPort);
-  } catch (err) {
-    dialog.showErrorBox('Startup failed', err.message);
+  if (!await waitForServer()) {
+    if (quitting) return;
+    dialog.showErrorBox('Startup failed', `The server did not start on port ${ports.http}.`);
     app.quit();
     return;
   }
 
-  createWindow();
+  if (IS_WIN) {
+    if (app.isPackaged && !readPrefs().loginItemSet) {
+      setStartAtLogin(true);
+      writePrefs({ loginItemSet: true });
+    }
+    setKeepAwake(readPrefs().keepAwake !== false);
+    createTray();
+  }
+
+  if (!process.argv.includes('--hidden')) {
+    showWindow();
+    if (IS_WIN && !await hasFolders()) chooseFolder();
+  }
 
   // macOS: re-create window when dock icon is clicked with no windows open.
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) showWindow();
   });
 });
 
+// Closing the window leaves the server running: in the tray on Windows, in the
+// Dock on macOS.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (!IS_WIN && process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => {
-  if (goProcess) goProcess.kill('SIGTERM');
+app.on('before-quit', event => {
+  if (quitting) return;
+  quitting = true;
+  if (!goProcess) return;
+  event.preventDefault();
+  stopGoServer().then(() => app.quit());
 });

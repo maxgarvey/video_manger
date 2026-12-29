@@ -1,7 +1,7 @@
 {
   "private": true,
   "name": "video-manger",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Self-hosted video library manager",
   "author": "Max Garvey",
   "main": "electron/main.js",
@@ -12,26 +12,57 @@
     "dist": "electron-builder"
   },
   "devDependencies": {
-    "electron": "^35.0.0",
-    "electron-builder": "^25.0.0",
-    "jsdom": "^26.1.0",
-    "vitest": "^3.2.1"
+    "electron": "43.10.1",
+    "electron-builder": "^26.18.0",
+    "jsdom": "^29.1.1",
+    "vitest": "^3.2.7"
   },
   "build": {
     "appId": "com.maxgarvey.video-manger",
     "productName": "Video Manger",
     "mac": {
       "target": "dmg",
-      "category": "public.app-category.entertainment"
+      "category": "public.app-category.entertainment",
+      "extraResources": [
+        {
+          "from": "video_manger",
+          "to": "video_manger"
+        }
+      ]
     },
     "files": [
       "electron/**/*"
     ],
-    "extraResources": [
-      {
-        "from": "video_manger",
-        "to": "video_manger"
-      }
-    ]
+    "directories": {
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "VideoManger-Setup-${version}.${ext}",
+      "extraResources": [
+        {
+          "from": "build/win/video_manger.exe",
+          "to": "video_manger.exe"
+        },
+        {
+          "from": "build/win/bin",
+          "to": "bin"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": true,
+      "include": "build/installer.nsh",
+      "createDesktopShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

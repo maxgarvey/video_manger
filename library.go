@@ -139,6 +139,14 @@ func (s *server) markProbed(path string) bool {
 // If ffprobe is available, native title is read and used to pre-populate
 // display_name for videos that don't yet have one set.
 func (s *server) syncDir(d store.Directory) {
+	// An unreachable root means the drive is unplugged or asleep, not that the
+	// files were deleted. Bail out so we never prune the library (and its watch
+	// history) because of a missing USB drive.
+	if _, err := os.Stat(d.Path); err != nil {
+		slog.Warn("syncDir: directory unavailable, skipping", "path", d.Path, "err", err)
+		return
+	}
+
 	// Build a set of other registered directory paths so we don't walk into
 	// them when d is a parent directory. That would incorrectly reassign
 	// directory_id for videos that belong to a registered child directory.
@@ -165,7 +173,7 @@ func (s *server) syncDir(d store.Directory) {
 	var dirTagOK bool
 	if err := retryBusy(func() error {
 		var e error
-		dirTag, e = s.store.UpsertTag(context.Background(), filepath.Base(d.Path))
+		dirTag, e = s.store.UpsertTag(context.Background(), folderLabel(d.Path))
 		return e
 	}); err != nil {
 		slog.Warn("upsert dir tag failed", "dir", d.Path, "err", err)
@@ -179,6 +187,9 @@ func (s *server) syncDir(d store.Directory) {
 			return nil // keep walking
 		}
 		if de.IsDir() {
+			if path != d.Path && isSystemDir(de.Name()) {
+				return filepath.SkipDir
+			}
 			// Skip subdirectories that are themselves registered directories.
 			if path != d.Path && otherDirs[filepath.Clean(path)] {
 				return filepath.SkipDir
@@ -291,14 +302,27 @@ func (s *server) syncDir(d store.Directory) {
 	}
 
 	// Prune stale entries using the pre-loaded map (avoids a second ListVideosByDirectory query).
+	var stale []store.Video
 	for _, v := range known {
 		if _, err := os.Stat(v.FilePath()); os.IsNotExist(err) {
-			slog.Info("syncDir: removing stale entry", "path", v.FilePath())
-			if err := retryBusy(func() error {
-				return s.store.DeleteVideo(context.Background(), v.ID)
-			}); err != nil {
-				slog.Error("syncDir: delete stale video failed", "videoID", v.ID, "err", err)
-			}
+			stale = append(stale, v)
+		}
+	}
+	// The drive may have been unplugged mid-scan, or a different drive may now
+	// have the same letter. Either way, keep the entries.
+	if _, err := os.Stat(d.Path); err != nil {
+		return
+	}
+	if len(stale) >= massPruneMin && len(stale) == len(known) {
+		slog.Warn("syncDir: every known file is missing, keeping entries (wrong drive?)", "path", d.Path, "count", len(stale))
+		return
+	}
+	for _, v := range stale {
+		slog.Info("syncDir: removing stale entry", "path", v.FilePath())
+		if err := retryBusy(func() error {
+			return s.store.DeleteVideo(context.Background(), v.ID)
+		}); err != nil {
+			slog.Error("syncDir: delete stale video failed", "videoID", v.ID, "err", err)
 		}
 	}
 }
@@ -491,8 +515,36 @@ func (s *server) applySidecar(ctx context.Context, v store.Video) {
 	}
 }
 
+// massPruneMin is the library size from which "every file vanished at once" is
+// treated as a wrong or missing drive rather than as deletions.
+const massPruneMin = 5
+
+// isSystemDir reports whether name is an OS-managed folder that should never be
+// scanned (deleted files would otherwise reappear from the Recycle Bin).
+func isSystemDir(name string) bool {
+	switch strings.ToLower(name) {
+	case "$recycle.bin", "system volume information", ".trashes", ".spotlight-v100", ".fseventsd":
+		return true
+	}
+	return false
+}
+
+// folderLabel is filepath.Base, except that a drive root such as `D:\` (whose
+// Base is just a separator) keeps its full name.
+func folderLabel(path string) string {
+	b := filepath.Base(path)
+	if b == string(filepath.Separator) {
+		return filepath.Clean(path)
+	}
+	return b
+}
+
 // isVideoFile reports whether name has a video file extension.
 func isVideoFile(name string) bool {
+	// macOS writes "._Movie.mkv" companion files to exFAT/FAT drives.
+	if strings.HasPrefix(name, "._") {
+		return false
+	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".mp4", ".webm", ".ogg", ".mov", ".mkv", ".avi",
 		".flv", ".wmv", ".m4v", ".ts", ".m2ts", ".vob",

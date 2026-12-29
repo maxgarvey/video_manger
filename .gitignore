@@ -26,3 +26,10 @@ localhost+2*.pem
 
 # electron-builder output
 dist/
+
+# Windows installer inputs
+build/win/
+*.exe
+
+# leftovers from the removed Tauri build
+src-tauri/

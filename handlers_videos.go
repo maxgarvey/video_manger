@@ -36,6 +36,8 @@ func (s *server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"port":      s.port,
 		"addresses": addrs,
 		"mdns":      mdns,
+		"app":       "video-manger",
+		"macs":      wakeMACs(),
 	})
 }
 
@@ -124,6 +126,7 @@ func (s *server) handleVideoFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.touchStream()
 	http.ServeFile(w, r, video.FilePath())
 }
 
@@ -405,7 +408,7 @@ func (s *server) serveVideoGroup(w http.ResponseWriter, r *http.Request) {
 	for _, v := range videos {
 		key := v.ShowName
 		if key == "" {
-			key = filepath.Base(v.DirectoryPath)
+			key = folderLabel(v.DirectoryPath)
 		}
 		if key == show {
 			groupVideos = append(groupVideos, v)

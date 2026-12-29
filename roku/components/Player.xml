@@ -152,15 +152,46 @@
                 color="0x888888FF"
                 text="★  Fav" />
 
+            <!-- Subtitles button -->
+            <Rectangle
+                id="subBtnBg"
+                translation="[1500, 956]"
+                width="360"
+                height="64"
+                color="0x1e1e1eFF" />
+            <Label
+                id="subBtnLbl"
+                translation="[1516, 972]"
+                width="328"
+                font="font:MediumBoldSystemFont"
+                color="0x888888FF"
+                text="CC  Off" />
+
             <!-- Hint: navigation keys -->
             <Label
                 id="ovHint"
-                translation="[1500, 952]"
+                translation="[1500, 1036]"
                 width="360"
                 font="font:SmallSystemFont"
                 color="0x555555FF"
-                text="←  →  select    OK  toggle" />
+                text="←  →  select    OK  change" />
 
+        </Group>
+
+        <!-- Brief confirmation, e.g. "Subtitles: English" -->
+        <Timer id="toastTimer" duration="2.5" repeat="false" />
+        <Group id="toastBox" translation="[610, 60]" visible="false">
+            <Rectangle width="700" height="80" color="0x000000CC" />
+            <Label id="toast" width="700" height="80" horizAlign="center" vertAlign="center"
+                font="font:MediumSystemFont" color="0xFFFFFFFF" text="" />
+        </Group>
+
+        <!-- Loading and error messages -->
+        <Group id="messageBox" visible="false">
+            <Rectangle width="1920" height="1080" color="0x141414FF" />
+            <Label id="message" translation="[260, 440]" width="1400" height="200" wrap="true"
+                horizAlign="center" vertAlign="center"
+                font="font:MediumSystemFont" color="0xDDDDDDFF" text="" />
         </Group>
     </children>
 </component>

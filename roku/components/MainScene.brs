@@ -14,6 +14,7 @@ Sub init()
     ' detached but kept so state is preserved on back-navigation.
     m.stack = []
     m.serverURL = ""
+    m.serverMACs = ""
     m.castPollTask = Invalid
 
     ' Attempt to load a previously-saved server URL from persistent storage.
@@ -21,6 +22,7 @@ Sub init()
     If section.Exists(m.REGISTRY_KEY_URL)
         m.serverURL = section.Read(m.REGISTRY_KEY_URL)
     End If
+    If section.Exists("serverMACs") Then m.serverMACs = section.Read("serverMACs")
 
     ' Hook the cast-poll timer (declared in MainScene.xml).
     m.castPollTimer = m.top.FindNode("castPollTimer")
@@ -31,17 +33,9 @@ Sub init()
     ' Stop/start polling based on whether the channel has focus (foreground).
     m.top.ObserveField("focusedChild", "onFocusedChildChange")
 
-    If m.serverURL = "" Or m.serverURL = Invalid
-        ' First run: ask the user to enter the server URL.
-        pushView("ServerSetup", {})
-    Else
-        ' We have a URL – go straight to the main menu and start polling.
-        pushView("ContentList", {
-            mode: "menu"
-            serverURL: m.serverURL
-        })
-        startCastPolling()
-    End If
+    ' Connect finds the PC (using the saved address first) and then fires
+    ' serverSaved, which opens the menu.
+    pushView("Connect", {})
 End Sub
 
 ' ── Cast-to-Roku polling ──────────────────────────────────────────────────────
@@ -129,6 +123,7 @@ Sub pushView(compName, params)
     If node.HasField("serverURL")
         node.serverURL = m.serverURL
     End If
+    If node.HasField("serverMACs") Then node.serverMACs = m.serverMACs
 
     ' Apply caller-supplied field values (e.g. mode, showName, …).
     If params <> Invalid
@@ -255,6 +250,12 @@ Sub onNavAction()
         m.serverURL = newURL
         section = CreateObject("roRegistrySection", m.REGISTRY_SECTION)
         section.Write(m.REGISTRY_KEY_URL, m.serverURL)
+        ' Hardware addresses let us wake the PC next time it is asleep.
+        macs = action.serverMACs
+        If macs <> Invalid And macs <> ""
+            m.serverMACs = macs
+            section.Write("serverMACs", macs)
+        End If
         section.Flush()
 
         ' Replace the entire stack with the main menu.

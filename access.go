@@ -1,0 +1,160 @@
+// access.go limits what other devices on the network may do, and answers the
+// Roku channel's "where is the server?" broadcast.
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+)
+
+// discoveryPort is the UDP port the Roku broadcasts to. Keep in sync with
+// roku/components/DiscoveryTask.brs.
+const (
+	discoveryPort  = 8089
+	discoveryQuery = "VIDEO_MANGER_DISCOVER"
+)
+
+func isLoopback(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func isLocalNetwork(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = host[:i]
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast())
+}
+
+// viewerWrite matches the only changes a viewer may make: resume position,
+// watched and rating.
+var viewerWrite = regexp.MustCompile(`^/videos/(\d+/(progress|watched|rating)|batch-progress)$`)
+
+// rokuRead matches everything the Roku channel fetches.
+var rokuRead = regexp.MustCompile(`^/(info|roku/poll|video/\d+|hls/.+|videos/\d+/(thumbnail|subs/[^/]+)|` +
+	`api/(videos|random|shows|tags|recently-watched)(/.*)?)$`)
+
+func isRead(r *http.Request) bool { return r.Method == http.MethodGet || r.Method == http.MethodHead }
+
+func isRokuRequest(r *http.Request) bool {
+	if isRead(r) {
+		return rokuRead.MatchString(r.URL.Path)
+	}
+	return r.Method == http.MethodPost && viewerWrite.MatchString(r.URL.Path)
+}
+
+// trustedHost reports whether a Host header names this machine directly.
+// Anything else reaching loopback is a website using DNS tricks.
+func trustedHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	return host == "localhost" || !strings.Contains(host, ".") || strings.HasSuffix(host, ".local") || net.ParseIP(host) != nil
+}
+
+// lanMiddleware lets other devices browse and watch but not manage the library.
+// Managing needs the PC itself, or a password when one is configured.
+func (s *server) lanMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.restrictLAN {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if !trustedHost(r.Host) {
+			http.Error(w, "unrecognised host name", http.StatusForbidden)
+			return
+		}
+		// Block other websites from driving this server through the browser.
+		if o := r.Header.Get("Origin"); o != "" && !isRead(r) {
+			if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+				http.Error(w, "cross-site request blocked", http.StatusForbidden)
+				return
+			}
+		}
+		if s.passwordHash == nil && !isLoopback(r) {
+			p := r.URL.Path
+			private := p == "/fs" || p == "/settings"
+			if private || (!isRead(r) && !isRokuRequest(r)) {
+				http.Error(w, "Changes can only be made on the PC running Video Manger.", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// rokuAllowed reports whether a password-protected server should serve this
+// request without a login: the Roku has no way to enter one.
+func (s *server) rokuAllowed(r *http.Request) bool {
+	if !isLocalNetwork(r) || !isRokuRequest(r) {
+		return false
+	}
+	v, _ := s.store.GetSetting(r.Context(), "roku_enabled")
+	return v == "true"
+}
+
+// startDiscovery answers Roku broadcasts until ctx is cancelled. The Roku takes
+// the address from the reply packet, so only the port needs to be sent.
+func startDiscovery(ctx context.Context, httpPort string) {
+	conn, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", discoveryPort))
+	if err != nil {
+		slog.Warn("Roku discovery unavailable", "err", err)
+		return
+	}
+	go func() {
+		<-ctx.Done()
+		conn.Close() //nolint:errcheck
+	}()
+	name, _ := os.Hostname()
+	reply := []byte("VIDEO_MANGER " + httpPort + " " + name)
+	buf := make([]byte, 256)
+	for {
+		n, from, err := conn.ReadFrom(buf)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			continue // Windows reports unrelated ICMP errors here
+		}
+		if strings.TrimSpace(string(buf[:n])) == discoveryQuery {
+			conn.WriteTo(reply, from) //nolint:errcheck
+		}
+	}
+}
+
+// wakeMACs lists hardware addresses the Roku can send a wake-up packet to.
+func wakeMACs() []string {
+	macs := []string{}
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || len(i.HardwareAddr) != 6 {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsPrivate() {
+				macs = append(macs, i.HardwareAddr.String())
+				break
+			}
+		}
+	}
+	return macs
+}
