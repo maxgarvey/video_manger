@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/maxgarvey/video_manger/store"
@@ -11,7 +12,7 @@ import (
 
 func TestFilePath(t *testing.T) {
 	v := store.Video{DirectoryPath: "/videos/movies", Filename: "film.mp4"}
-	if got := v.FilePath(); got != "/videos/movies/film.mp4" {
+	if got := v.FilePath(); got != filepath.FromSlash("/videos/movies/film.mp4") {
 		t.Errorf("FilePath() = %q, want /videos/movies/film.mp4", got)
 	}
 }
@@ -20,7 +21,7 @@ func TestFilePath_TrailingSlash(t *testing.T) {
 	v := store.Video{DirectoryPath: "/videos/", Filename: "clip.mkv"}
 	got := v.FilePath()
 	// filepath.Join cleans double slashes
-	if got != "/videos/clip.mkv" {
+	if got != filepath.FromSlash("/videos/clip.mkv") {
 		t.Errorf("FilePath() = %q, want /videos/clip.mkv", got)
 	}
 }

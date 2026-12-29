@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -36,7 +37,7 @@ func TestHandleDirectories(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("add dir: expected 200, got %d", rec.Code)
 	}
-	if !strings.Contains(rec.Body.String(), "/my/videos") {
+	if !strings.Contains(rec.Body.String(), filepath.Clean("/my/videos")) {
 		t.Error("expected new directory in response")
 	}
 }
@@ -174,7 +175,7 @@ func TestHandleDeleteDirectory_KeepsVideos(t *testing.T) {
 	if videos[0].DirectoryPath != "/movies" {
 		t.Errorf("expected DirectoryPath=/movies, got %q", videos[0].DirectoryPath)
 	}
-	if videos[0].FilePath() != "/movies/film.mp4" {
+	if videos[0].FilePath() != filepath.Join("/movies", "film.mp4") {
 		t.Errorf("expected FilePath=/movies/film.mp4, got %q", videos[0].FilePath())
 	}
 }
@@ -288,6 +289,10 @@ func TestHandleBrowseFS(t *testing.T) {
 	srv.routes().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if runtime.GOOS == "windows" {
+		return // every local drive may be browsed
 	}
 
 	// Path outside home dir should return 403
@@ -734,6 +739,9 @@ func TestHandleYTDLP_NotInstalled(t *testing.T) {
 }
 
 func TestHandleYTDLP_MultipleURLs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as a stand-in executable")
+	}
 	// Submitting multiple URLs should create one progress block per URL.
 	srv := newTestServer(t)
 	ctx := context.Background()

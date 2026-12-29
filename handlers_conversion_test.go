@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -172,6 +173,9 @@ func TestHandleConvertEvents_JobNotFound(t *testing.T) {
 }
 
 func TestHandleTrim_Success(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as a stand-in executable")
+	}
 	dir := t.TempDir()
 	srcFile := filepath.Join(dir, "clip.mp4")
 	if err := os.WriteFile(srcFile, []byte("fake video"), 0644); err != nil {

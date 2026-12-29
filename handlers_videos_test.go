@@ -1813,8 +1813,8 @@ func TestFindRegisteredDir_ExactMatch(t *testing.T) {
 }
 
 func TestFindRegisteredDir_Subdirectory(t *testing.T) {
-	dirs := []store.Directory{{ID: 1, Path: "/lib/movies"}}
-	id, under := findRegisteredDir(dirs, "/lib/movies/action")
+	dirs := []store.Directory{{ID: 1, Path: filepath.FromSlash("/lib/movies")}}
+	id, under := findRegisteredDir(dirs, filepath.FromSlash("/lib/movies/action"))
 	if id != 0 {
 		t.Errorf("expected dirID 0 for subdir, got %d", id)
 	}

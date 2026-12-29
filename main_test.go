@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -353,6 +354,9 @@ func seedAPIFixture(t *testing.T, srv *server) {
 
 func makeFfmpegStub(t *testing.T) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as a stand-in executable")
+	}
 	bin := t.TempDir()
 	stub := filepath.Join(bin, "ffmpeg")
 	stubScript := "#!/bin/sh\nfor last; do true; done\n: > \"$last\"\n"
