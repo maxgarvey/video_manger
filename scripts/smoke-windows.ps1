@@ -68,6 +68,13 @@ $feed = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind'
 $cfg = "$dir\resources\app-update.yml"
 if ((Get-Content $cfg -Raw) -notmatch 'provider: github') { Fail 'updates are not set to come from GitHub' }
 "provider: generic`nurl: http://127.0.0.1:8765`nupdaterCacheDirName: video-manger-updater" | Set-Content $cfg
+$ready = $false
+foreach ($i in 1..60) {
+  try { Invoke-WebRequest 'http://127.0.0.1:8765/latest.yml' -TimeoutSec 2 | Out-Null; $ready = $true; break } catch { Start-Sleep 1 }
+}
+if (-not $ready) { Fail 'the test update server did not start' }
+Write-Host "Update server ready after $i tries"
+$began = Get-Date
 Start-Process $exe -ArgumentList '--update'
 $updated = $false
 foreach ($i in 1..180) {
@@ -76,10 +83,11 @@ foreach ($i in 1..180) {
   try { Invoke-RestMethod "$base/info" -TimeoutSec 2 | Out-Null; $updated = $true; break } catch { }
 }
 Stop-Process $feed -Force
+Write-Host "Updated: $updated after $([int]((Get-Date) - $began).TotalSeconds)s"
+Get-Content "$env:APPDATA\video-manger\updater.log" -ErrorAction SilentlyContinue
 if (-not $updated) {
   Get-Process "Video Manger", video_manger, "VideoManger-Setup*", elevate -ErrorAction SilentlyContinue | Format-Table Name, Id, StartTime
   (Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo | Format-List FileVersion, ProductVersion
-  Get-Content "$env:APPDATA\video-manger\updater.log" -ErrorAction SilentlyContinue
   Fail 'update did not install and restart'
 }
 if (@(Invoke-RestMethod "$base/api/videos").Count -ne 1) { Fail 'library lost in the update' }
