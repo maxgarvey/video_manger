@@ -127,11 +127,13 @@ Sub pushView(compName, params)
 
     ' Apply caller-supplied field values (e.g. mode, showName, …).
     If params <> Invalid
+        ' "mode" goes last because setting it starts loading, which needs the rest.
         For Each key In params
-            If node.HasField(key)
+            If LCase(key) <> "mode" And node.HasField(key)
                 node[key] = params[key]
             End If
         End For
+        If params.mode <> Invalid And node.HasField("mode") Then node.mode = params.mode
     End If
 
     ' Watch the navAction field so the component can signal navigation events.

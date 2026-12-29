@@ -112,3 +112,21 @@ Function formatDuration(seconds As Float) As String
         Return Str(mins).Trim() + ":" + secStr
     End If
 End Function
+
+' ---------------------------------------------------------------------------
+' videoRows(rows As Object) As Object
+'
+' Builds the ContentNode tree shown by a MarkupGrid of VideoItem cells.
+' rows is an array of {title, detail, thumb, isFolder}; only title is required.
+' ---------------------------------------------------------------------------
+Function videoRows(rows As Object) As Object
+    root = CreateObject("roSGNode", "ContentNode")
+    For Each row In rows
+        item = root.CreateChild("ContentNode")
+        item.title = row.title
+        If row.detail <> Invalid Then item.description = row.detail
+        If row.thumb <> Invalid Then item.HDGRIDPOSTERURL = row.thumb
+        item.AddFields({isFolder: row.isFolder <> Invalid})
+    End For
+    Return root
+End Function

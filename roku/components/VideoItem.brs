@@ -3,6 +3,8 @@
 
 Sub init()
     m.titleLbl = m.top.FindNode("titleLbl")
+    m.detailLbl = m.top.FindNode("detailLbl")
+    m.folder    = m.top.FindNode("folder")
     m.thumb    = m.top.FindNode("thumb")
     m.focusBg  = m.top.FindNode("focusBg")
 End Sub
@@ -11,7 +13,11 @@ Sub onContentSet()
     content = m.top.itemContent
     If content = Invalid Then Return
 
-    m.titleLbl.text = content.title
+    m.titleLbl.text  = content.title
+    m.detailLbl.text = content.description
+    ' Without a second line, centre the title.
+    If content.description = "" Then m.titleLbl.translation = [184, 30] Else m.titleLbl.translation = [184, 10]
+    m.folder.visible = content.isFolder
 
     thumbURL = content.HDGRIDPOSTERURL
     If thumbURL <> Invalid And thumbURL <> ""

@@ -11,6 +11,8 @@
     showName      (string)  – populated when mode = "seasons" or "episodes"
     seasonNumber  (integer) – populated when mode = "episodes"
     videoType     (string)  – populated when mode = "videos" to filter by type
+    dirID, folderPath, folderLabel – the folder to show when mode = "videos";
+                              left empty for the top of the library
     navAction     (assocarray, alwaysNotify) – signals navigation events to MainScene
 -->
 <component name="ContentList" extends="Group">
@@ -20,6 +22,9 @@
         <field id="showName"     type="string"       value="" />
         <field id="seasonNumber" type="integer"      value="0" />
         <field id="videoType"    type="string"       value="" />
+        <field id="dirID"        type="string"       value="" />
+        <field id="folderPath"   type="string"       value="" />
+        <field id="folderLabel"  type="string"       value="" />
         <field id="navAction"    type="assocarray"   alwaysNotify="true" />
         <field id="isActive"    type="boolean"      value="false" onChange="onActivated" />
     </interface>

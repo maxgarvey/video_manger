@@ -350,6 +350,7 @@ func (s *server) routes() http.Handler {
 		r.Get("/api/videos", s.handleAPIListVideos)
 		r.Get("/api/videos/{id}", s.handleAPIGetVideo)
 		r.Get("/api/videos/{id}/playback", s.handleAPIPlayback)
+		r.Get("/api/browse", s.handleAPIBrowse)
 		r.Get("/api/random", s.handleAPIRandom)
 		r.Get("/api/shows", s.handleAPIListShows)
 		r.Get("/api/shows/{show}/seasons", s.handleAPIListSeasons)

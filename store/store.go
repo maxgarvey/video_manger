@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,7 @@ type Video struct {
 	Filename         string
 	DirectoryID      int64
 	DirectoryPath    string
+	RootPath         string // path of the registered directory the file is in
 	DisplayName      string
 	ShowName         string
 	VideoType        string // classification: TV, Movie, Concert, Vlog, Blog, YouTube
@@ -117,6 +119,19 @@ func (v Video) Title() string {
 // FilePath returns the absolute path to the video file on disk.
 func (v Video) FilePath() string {
 	return filepath.Join(v.DirectoryPath, v.Filename)
+}
+
+// Folder returns the slash-separated path of the video's folder within its
+// registered directory, or "" when it sits directly inside it.
+func (v Video) Folder() string {
+	if v.RootPath == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(v.RootPath, v.DirectoryPath)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
 }
 
 // Tag represents a label that can be applied to videos.

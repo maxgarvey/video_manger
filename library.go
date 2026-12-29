@@ -136,8 +136,10 @@ func (s *server) markProbed(path string) bool {
 // the store. Subdirectories are not registered as separate directory entries;
 // all videos under the tree share the same directory_id but store their actual
 // containing subdirectory path so FilePath() resolves correctly.
-// If ffprobe is available, native title is read and used to pre-populate
-// display_name for videos that don't yet have one set.
+//
+// Every file is listed first, which is quick, so a large library is browsable
+// right away. Titles, durations and thumbnails, which take seconds per file on
+// a slow drive, are filled in afterwards.
 func (s *server) syncDir(d store.Directory) {
 	// An unreachable root means the drive is unplugged or asleep, not that the
 	// files were deleted. Bail out so we never prune the library (and its watch
@@ -181,6 +183,7 @@ func (s *server) syncDir(d store.Directory) {
 		dirTagOK = true
 	}
 
+	var incomplete []int64 // videos still lacking a title, duration or thumbnail
 	if err := filepath.WalkDir(d.Path, func(path string, de fs.DirEntry, err error) error {
 		if err != nil {
 			slog.Warn("sync walk error", "path", path, "err", err)
@@ -222,6 +225,9 @@ func (s *server) syncDir(d store.Directory) {
 				}
 			}
 			s.applySidecar(context.Background(), v)
+			if fresh, err := s.store.GetVideo(context.Background(), v.ID); err == nil {
+				v = fresh
+			}
 		}
 
 		// Metadata fills: fast no-ops once all fields are populated.
@@ -234,29 +240,6 @@ func (s *server) syncDir(d store.Directory) {
 					slog.Warn("set show name failed", "path", path, "err", err)
 				}
 				v.ShowName = show
-			}
-		}
-		// Probe each file at most once per process: files with no embedded
-		// title (or no readable duration) stay empty in the DB, and without
-		// this guard they would spawn ffprobe again on every sync poll.
-		if (v.DisplayName == "" || v.DurationS == 0) && !s.markProbed(path) {
-			if v.DisplayName == "" {
-				if meta, err := metadata.Read(path); err == nil && meta.Title != "" {
-					if err := retryBusy(func() error {
-						return s.store.UpdateVideoName(context.Background(), v.ID, meta.Title)
-					}); err != nil {
-						slog.Warn("set native title failed", "path", path, "err", err)
-					}
-				}
-			}
-			if v.DurationS == 0 {
-				if dur := metadata.ReadDuration(path); dur > 0 {
-					if err := retryBusy(func() error {
-						return s.store.UpdateVideoDuration(context.Background(), v.ID, dur)
-					}); err != nil {
-						slog.Warn("set duration failed", "path", path, "err", err)
-					}
-				}
 			}
 		}
 		if v.VideoType == "" {
@@ -275,33 +258,30 @@ func (s *server) syncDir(d store.Directory) {
 				slog.Warn("set video type failed", "path", path, "err", err)
 			}
 		}
-		if v.ThumbnailPath == "" {
-			thumbPath := filepath.Join(dir, strings.TrimSuffix(de.Name(), filepath.Ext(de.Name()))+"_thumb.jpg")
-			if _, err := os.Stat(thumbPath); os.IsNotExist(err) {
-				position := 0.1 + rand.Float64()*0.8
-				if err := transcode.GenerateThumbnail(path, thumbPath, position); err != nil {
-					slog.Debug("auto thumbnail generation failed", "path", path, "err", err)
-				} else {
-					if err := retryBusy(func() error {
-						return s.store.UpdateVideoThumbnail(context.Background(), v.ID, thumbPath)
-					}); err != nil {
-						slog.Warn("update thumbnail path failed", "videoID", v.ID, "err", err)
-					}
-				}
-			} else if err == nil {
-				if err := retryBusy(func() error {
-					return s.store.UpdateVideoThumbnail(context.Background(), v.ID, thumbPath)
-				}); err != nil {
-					slog.Warn("update existing thumbnail path failed", "videoID", v.ID, "err", err)
-				}
-			}
+		if v.DisplayName == "" || v.DurationS == 0 || v.ThumbnailPath == "" {
+			incomplete = append(incomplete, v.ID)
 		}
 		return nil
 	}); err != nil {
 		slog.Error("syncDir walk failed", "path", d.Path, "err", err)
 	}
 
-	// Prune stale entries using the pre-loaded map (avoids a second ListVideosByDirectory query).
+	s.pruneMissing(d, known)
+	for _, id := range incomplete {
+		// Re-read: the entry may have been edited or deleted since the walk.
+		v, err := s.store.GetVideo(context.Background(), id)
+		if err != nil {
+			continue
+		}
+		if _, err := os.Stat(v.FilePath()); err != nil {
+			continue // removed or unplugged; the next scan deals with it
+		}
+		s.fillDetails(v)
+	}
+}
+
+// pruneMissing deletes the entries in known whose files no longer exist.
+func (s *server) pruneMissing(d store.Directory, known map[string]store.Video) {
 	var stale []store.Video
 	for _, v := range known {
 		if _, err := os.Stat(v.FilePath()); os.IsNotExist(err) {
@@ -323,6 +303,56 @@ func (s *server) syncDir(d store.Directory) {
 			return s.store.DeleteVideo(context.Background(), v.ID)
 		}); err != nil {
 			slog.Error("syncDir: delete stale video failed", "videoID", v.ID, "err", err)
+		}
+	}
+}
+
+// fillDetails reads the title and duration embedded in v's file and makes a
+// thumbnail, for whichever of those are missing.
+func (s *server) fillDetails(v store.Video) {
+	path := v.FilePath()
+	// Probe each file at most once per process: files with no embedded
+	// title (or no readable duration) stay empty in the DB, and without
+	// this guard they would spawn ffprobe again on every sync poll.
+	if (v.DisplayName == "" || v.DurationS == 0) && !s.markProbed(path) {
+		if v.DisplayName == "" {
+			if meta, err := metadata.Read(path); err == nil && meta.Title != "" {
+				if err := retryBusy(func() error {
+					return s.store.UpdateVideoName(context.Background(), v.ID, meta.Title)
+				}); err != nil {
+					slog.Warn("set native title failed", "path", path, "err", err)
+				}
+			}
+		}
+		if v.DurationS == 0 {
+			if dur := metadata.ReadDuration(path); dur > 0 {
+				if err := retryBusy(func() error {
+					return s.store.UpdateVideoDuration(context.Background(), v.ID, dur)
+				}); err != nil {
+					slog.Warn("set duration failed", "path", path, "err", err)
+				}
+			}
+		}
+	}
+	if v.ThumbnailPath == "" {
+		thumbPath := strings.TrimSuffix(path, filepath.Ext(path)) + "_thumb.jpg"
+		if _, err := os.Stat(thumbPath); os.IsNotExist(err) {
+			position := 0.1 + rand.Float64()*0.8
+			if err := transcode.GenerateThumbnail(path, thumbPath, position); err != nil {
+				slog.Debug("auto thumbnail generation failed", "path", path, "err", err)
+			} else {
+				if err := retryBusy(func() error {
+					return s.store.UpdateVideoThumbnail(context.Background(), v.ID, thumbPath)
+				}); err != nil {
+					slog.Warn("update thumbnail path failed", "videoID", v.ID, "err", err)
+				}
+			}
+		} else if err == nil {
+			if err := retryBusy(func() error {
+				return s.store.UpdateVideoThumbnail(context.Background(), v.ID, thumbPath)
+			}); err != nil {
+				slog.Warn("update existing thumbnail path failed", "videoID", v.ID, "err", err)
+			}
 		}
 	}
 }

@@ -48,7 +48,7 @@ var viewerWrite = regexp.MustCompile(`^/videos/(\d+/(progress|watched|rating)|ba
 
 // rokuRead matches everything the Roku channel fetches.
 var rokuRead = regexp.MustCompile(`^/(info|roku/poll|video/\d+|hls/.+|videos/\d+/(thumbnail|subs/[^/]+)|` +
-	`api/(videos|random|shows|tags|recently-watched)(/.*)?)$`)
+	`api/(videos|browse|random|shows|tags|recently-watched)(/.*)?)$`)
 
 func isRead(r *http.Request) bool { return r.Method == http.MethodGet || r.Method == http.MethodHead }
 

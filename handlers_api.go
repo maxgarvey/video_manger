@@ -54,6 +54,7 @@ type apiVideo struct {
 	DurationS    float64 `json:"duration_s,omitempty"`
 	StreamURL    string  `json:"stream_url"`
 	ThumbnailURL string  `json:"thumbnail_url,omitempty"`
+	Location     string  `json:"location"` // e.g. "Movies / Marvel / Iron Man.mkv"
 }
 
 // apiShow is a summary of a show/series.
@@ -104,6 +105,7 @@ func videoToAPI(v store.Video) apiVideo {
 		WatchedAt:    v.WatchedAt,
 		DurationS:    v.DurationS,
 		StreamURL:    "/video/" + strconv.FormatInt(v.ID, 10),
+		Location:     displayPath(v.RootPath, v.Folder(), v.Filename),
 	}
 	if v.ThumbnailPath != "" {
 		av.ThumbnailURL = "/videos/" + strconv.FormatInt(v.ID, 10) + "/thumbnail"

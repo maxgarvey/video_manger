@@ -73,11 +73,10 @@ Function buildURL(mode As String) As String
     Else If mode = "episodes"
         Return s + "/api/shows/" + urlEncode(m.top.showName) + "/seasons/" + m.top.seasonNumber.ToStr() + "/episodes"
     Else If mode = "videos"
-        t = m.top.videoType
-        If t <> "" And t <> Invalid
-            Return s + "/api/videos?type=" + urlEncode(t)
-        End If
-        Return s + "/api/videos"
+        Return s + "/api/browse?type=" + urlEncode(m.top.videoType) + "&dir=" + m.top.dirID + "&path=" + urlEncode(m.top.folderPath)
+    Else If mode = "flat"
+        ' For PCs running a version without /api/browse.
+        Return s + "/api/videos?type=" + urlEncode(m.top.videoType)
     Else If mode = "recent"
         Return s + "/api/recently-watched"
     End If
@@ -119,7 +118,9 @@ Sub onFetchDone()
     Else If mode = "episodes"
         processEpisodes(data)
     Else If mode = "videos"
-        processVideos(data)
+        processVideos(data.videos, data.folders)
+    Else If mode = "flat"
+        processVideos(data, [])
     Else If mode = "recent"
         processRecent(data)
     End If
@@ -128,6 +129,10 @@ End Sub
 Sub onFetchError()
     msg = m.fetchTask.errMsg
     Print "ContentList: onFetchError msg="; msg
+    If m.pendingMode = "videos" And m.top.dirID = ""
+        startFetch(buildURL("flat"), "flat")
+        Return
+    End If
     m.statusLabel.text = "Can't reach your PC. Press Back, then choose Reconnect to PC."
 End Sub
 
@@ -214,9 +219,8 @@ Sub processEpisodes(data As Dynamic)
         Return
     End If
 
-    labels    = []
-    thumbURLs = []
-    m.items   = []
+    rows    = []
+    m.items = []
     For Each ep In data
         label = "E" + Right("0" + ep.episode.ToStr(), 2)
         If ep.episode_title <> "" And ep.episode_title <> Invalid
@@ -227,53 +231,56 @@ Sub processEpisodes(data As Dynamic)
         If ep.duration_s <> Invalid And ep.duration_s > 0
             label = label + " (" + formatDuration(ep.duration_s) + ")"
         End If
-        labels.Push(label)
         m.items.Push(ep)
-        thumbURL = ""
-        If ep.thumbnail_url <> Invalid And ep.thumbnail_url <> ""
-            thumbURL = m.top.serverURL + ep.thumbnail_url
-        End If
-        thumbURLs.Push(thumbURL)
+        rows.Push({title: label, detail: ep.location, thumb: thumbURL(ep)})
     End For
 
     m.statusLabel.text = ""
-    populateThumbGrid(labels, thumbURLs)
+    populateThumbGrid(rows)
 End Sub
 
-Sub processVideos(data As Dynamic)
+Sub processVideos(videos As Dynamic, folders As Dynamic)
     videoType = m.top.videoType
-    If videoType <> "" And videoType <> Invalid
+    If m.top.folderLabel <> ""
+        m.titleLabel.text = m.top.folderLabel
+    Else If videoType <> ""
         m.titleLabel.text = videoType + "s"
     Else
         m.titleLabel.text = "All Videos"
     End If
 
-    If data = Invalid Or data.Count() = 0
+    If videos = Invalid Then videos = []
+    If folders = Invalid Then folders = []
+    If videos.Count() + folders.Count() = 0
         m.statusLabel.text = "No videos found."
         populateList([])
         Return
     End If
 
-    labels    = []
-    thumbURLs = []
-    m.items   = []
-    For Each v In data
+    rows    = []
+    m.items = []
+    For Each f In folders
+        f.isFolder = True
+        m.items.Push(f)
+        rows.Push({title: f.name, detail: f.video_count.ToStr() + " videos  ·  " + f.location, thumb: thumbURL(f), isFolder: True})
+    End For
+    For Each v In videos
         label = v.title
         If v.duration_s <> Invalid And v.duration_s > 0
             label = label + " (" + formatDuration(v.duration_s) + ")"
         End If
-        labels.Push(label)
         m.items.Push(v)
-        thumbURL = ""
-        If v.thumbnail_url <> Invalid And v.thumbnail_url <> ""
-            thumbURL = m.top.serverURL + v.thumbnail_url
-        End If
-        thumbURLs.Push(thumbURL)
+        rows.Push({title: label, detail: v.location, thumb: thumbURL(v)})
     End For
 
     m.statusLabel.text = ""
-    populateThumbGrid(labels, thumbURLs)
+    populateThumbGrid(rows)
 End Sub
+
+Function thumbURL(item As Object) As String
+    If item.thumbnail_url = Invalid Or item.thumbnail_url = "" Then Return ""
+    Return m.top.serverURL + item.thumbnail_url
+End Function
 
 Sub processRecent(data As Dynamic)
     m.titleLabel.text = "Recently Watched"
@@ -283,25 +290,19 @@ Sub processRecent(data As Dynamic)
         Return
     End If
 
-    labels    = []
-    thumbURLs = []
-    m.items   = []
+    rows    = []
+    m.items = []
     For Each entry In data
         label = entry.title
         If entry.position_s <> Invalid And entry.position_s > 30
             label = label + " [at " + formatDuration(entry.position_s) + "]"
         End If
-        labels.Push(label)
         m.items.Push(entry)
-        thumbURL = ""
-        If entry.thumbnail_url <> Invalid And entry.thumbnail_url <> ""
-            thumbURL = m.top.serverURL + entry.thumbnail_url
-        End If
-        thumbURLs.Push(thumbURL)
+        rows.Push({title: label, detail: entry.location, thumb: thumbURL(entry)})
     End For
 
     m.statusLabel.text = ""
-    populateThumbGrid(labels, thumbURLs)
+    populateThumbGrid(rows)
 End Sub
 
 ' ── List helpers ──────────────────────────────────────────────────────────────
@@ -320,18 +321,9 @@ Sub populateList(labels As Object)
 End Sub
 
 ' Populate the thumbnail grid for video-item modes (episodes, videos, recent).
-' labels    – array of display strings
-' thumbURLs – array of full thumbnail URL strings (empty string = no thumbnail)
-Sub populateThumbGrid(labels As Object, thumbURLs As Object)
-    root = CreateObject("roSGNode", "ContentNode")
-    For i = 0 To labels.Count() - 1
-        item = root.CreateChild("ContentNode")
-        item.title = labels[i]
-        If i < thumbURLs.Count() And thumbURLs[i] <> ""
-            item.HDGRIDPOSTERURL = thumbURLs[i]
-        End If
-    End For
-    m.thumbGrid.content = root
+' rows – array of {title, detail, thumb, isFolder}; see videoRows() in api.brs
+Sub populateThumbGrid(rows As Object)
+    m.thumbGrid.content = videoRows(rows)
     m.thumbGrid.visible = True
     m.list.visible = False
     m.useThumbGrid = True
@@ -377,11 +369,26 @@ Sub onItemSelected()
     End If
 End Sub
 
-' Thumbnail grid selection – only used for modes that play videos directly.
+' Thumbnail grid selection – opens a folder or plays a video.
 Sub onThumbGridSelected()
     idx = m.thumbGrid.itemSelected
     If idx < 0 Or idx >= m.items.Count() Then Return
-    m.top.navAction = {type: "play", videoData: m.items[idx]}
+    item = m.items[idx]
+    If item.isFolder <> Invalid
+        m.top.navAction = {
+            type: "push",
+            comp: "ContentList",
+            params: {
+                mode: "videos",
+                videoType: m.top.videoType,
+                dirID: item.dir.ToStr(),
+                folderPath: item.path,
+                folderLabel: item.name
+            }
+        }
+        Return
+    End If
+    m.top.navAction = {type: "play", videoData: item}
 End Sub
 
 Sub handleMenuSelect(item As Object)

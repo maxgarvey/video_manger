@@ -3,11 +3,13 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	_ "modernc.org/sqlite"
 )
@@ -178,7 +180,9 @@ func (s *SQLiteStore) RenameDirectory(ctx context.Context, id int64, newPath str
 // alias video_tags as vtx so the block also works in queries whose outer FROM
 // joins video_tags (as vt). Queries using it must provide `FROM videos v` and
 // `LEFT JOIN watch_history wh`.
-const videoCols = `v.id, v.filename, v.directory_id, v.directory_path, v.display_name,
+const videoCols = `v.id, v.filename, v.directory_id, v.directory_path,
+	       COALESCE((SELECT d.path FROM directories d WHERE d.id=v.directory_id), '') AS root_path,
+	       v.display_name,
 	       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
 	        FROM tags t JOIN video_tags vtx ON t.id=vtx.tag_id
 	        WHERE vtx.video_id=v.id AND t.name LIKE 'show:%' LIMIT 1) AS show_name,
@@ -527,50 +531,82 @@ func splitActors(actors string) []string {
 	return result
 }
 
+// SearchVideos returns videos where every word of query appears in the title,
+// file name, folder or a tag. Punctuation is ignored, so "dark knight" finds
+// "The.Dark.Knight.mkv".
 func (s *SQLiteStore) SearchVideos(ctx context.Context, query string) ([]Video, error) {
-	// The FTS5 trigram tokenizer requires ≥ 3 characters to form any trigrams.
-	// For short queries fall back to LIKE, which is fast enough at that scale.
-	if len([]rune(query)) >= 3 {
-		// Wrap in FTS5 phrase quotes so spaces and punctuation are treated
-		// literally (equivalent to LIKE '%query%' with the trigram tokenizer).
-		ftsQuery := `"` + strings.ReplaceAll(query, `"`, `""`) + `"`
-		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)
-		rows, err := s.conn.QueryContext(ctx, `
-			SELECT `+videoCols+`
-			FROM videos v
-			JOIN videos_fts ON videos_fts.rowid = v.id
-			LEFT JOIN watch_history wh ON v.id = wh.video_id
-			WHERE videos_fts MATCH ?
-			   OR EXISTS (
-			      SELECT 1 FROM video_tags vt2
-			      JOIN tags t2 ON t2.id = vt2.tag_id
-			      WHERE vt2.video_id = v.id AND LOWER(t2.name) LIKE LOWER(?) ESCAPE '\'
-			   )
-			ORDER BY COALESCE(NULLIF(v.display_name, ''), v.filename) ASC
-		`, ftsQuery, "%"+escaped+"%")
-		if err == nil {
-			return scanVideos(rows)
-		}
-		// FTS table unavailable — fall through to LIKE.
-	}
-	// LIKE fallback: escape special chars so they are treated literally.
-	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)
+	matches := searchMatcher(query)
 	rows, err := s.conn.QueryContext(ctx, `
-		SELECT `+videoCols+`
-		FROM videos v
-		LEFT JOIN watch_history wh ON v.id = wh.video_id
-		WHERE LOWER(COALESCE(NULLIF(v.display_name, ''), v.filename)) LIKE LOWER(?) ESCAPE '\'
-		   OR EXISTS (
-		      SELECT 1 FROM video_tags vt2
-		      JOIN tags t2 ON t2.id = vt2.tag_id
-		      WHERE vt2.video_id = v.id AND LOWER(t2.name) LIKE LOWER(?) ESCAPE '\'
-		   )
-		ORDER BY COALESCE(NULLIF(v.display_name, ''), v.filename) ASC
-	`, "%"+escaped+"%", "%"+escaped+"%")
+		SELECT v.id, v.display_name, v.filename, v.directory_path,
+		       COALESCE((SELECT d.path FROM directories d WHERE d.id=v.directory_id), ''),
+		       COALESCE((SELECT GROUP_CONCAT(t.name, ' ')
+		                 FROM tags t JOIN video_tags vt ON t.id=vt.tag_id
+		                 WHERE vt.video_id=v.id), '')
+		FROM videos v`)
 	if err != nil {
 		return nil, err
 	}
-	return scanVideos(rows)
+	defer rows.Close()
+	ids := []int64{}
+	for rows.Next() {
+		var v Video
+		var tags string
+		if err := rows.Scan(&v.ID, &v.DisplayName, &v.Filename, &v.DirectoryPath, &v.RootPath, &tags); err != nil {
+			return nil, err
+		}
+		if matches(strings.Join([]string{v.DisplayName, v.Filename, v.Folder(), tags}, " ")) {
+			ids = append(ids, v.ID)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	idList, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	full, err := s.conn.QueryContext(ctx, `
+		SELECT `+videoCols+`
+		FROM videos v
+		LEFT JOIN watch_history wh ON v.id = wh.video_id
+		WHERE v.id IN (SELECT value FROM json_each(?))
+		ORDER BY COALESCE(NULLIF(v.display_name, ''), v.filename) ASC
+	`, string(idList))
+	if err != nil {
+		return nil, err
+	}
+	return scanVideos(full)
+}
+
+var (
+	dropApostrophes = strings.NewReplacer("'", "", "\u2019", "")
+	dropHyphens     = strings.NewReplacer("-", "")
+)
+
+// searchMatcher returns a function reporting whether text matches query.
+func searchMatcher(query string) func(text string) bool {
+	normalize := func(s string) string { return dropApostrophes.Replace(strings.ToLower(s)) }
+	words := strings.FieldsFunc(normalize(query), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r)
+	})
+	if len(words) == 0 {
+		// Nothing but punctuation: look for it literally.
+		words = []string{strings.ToLower(query)}
+		normalize = strings.ToLower
+	}
+	return func(text string) bool {
+		text = normalize(text)
+		joined := dropHyphens.Replace(text) // "spiderman" finds "Spider-Man"
+		for _, w := range words {
+			if !strings.Contains(text, w) && !strings.Contains(joined, w) {
+				return false
+			}
+		}
+		return true
+	}
 }
 
 // --- Tags ---
@@ -730,7 +766,7 @@ func scanVideoRow(row rowScanner, extra ...any) (Video, error) {
 	var showName, genre, actors, studio, channel, videoType, colorLabel, thumbnailPath, watchedAt, airDate sql.NullString
 	var watched int
 	dest := []any{
-		&v.ID, &v.Filename, &dirID, &v.DirectoryPath, &v.DisplayName, &showName, &v.Rating, &v.OriginalFilename,
+		&v.ID, &v.Filename, &dirID, &v.DirectoryPath, &v.RootPath, &v.DisplayName, &showName, &v.Rating, &v.OriginalFilename,
 		&genre, &v.SeasonNumber, &v.EpisodeNumber, &v.EpisodeTitle, &actors, &studio, &channel, &videoType,
 		&colorLabel,
 		&thumbnailPath, &v.DurationS, &airDate,

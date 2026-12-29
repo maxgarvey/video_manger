@@ -11,9 +11,8 @@
 '   5. D-pad Down / navigating into the grid → OK plays the selected video.
 '   6. BACK from the keyboard fires navAction {type:"back"} to MainScene.
 '
-' The server handles partial matching:
-'   – ≥ 3 chars: FTS5 trigram (substring match across display_name, filename, tags)
-'   – 1–2 chars: LIKE fallback (%term%)
+' The server matches every word, in any order and ignoring punctuation, against
+' the title, file name, folder and tags.
 
 Sub init()
     m.keyboard      = m.top.FindNode("keyboard")
@@ -171,22 +170,20 @@ Sub onFetchDone()
         Return
     End If
 
-    labels    = []
-    thumbURLs = []
-    m.items   = []
+    rows    = []
+    m.items = []
     For Each v In data
         label = v.title
         If v.duration_s <> Invalid And v.duration_s > 0
             label = label + " (" + formatDuration(v.duration_s) + ")"
         End If
-        labels.Push(label)
         m.items.Push(v)
 
         thumbURL = ""
         If v.thumbnail_url <> Invalid And v.thumbnail_url <> ""
             thumbURL = m.top.serverURL + v.thumbnail_url
         End If
-        thumbURLs.Push(thumbURL)
+        rows.Push({title: label, detail: v.location, thumb: thumbURL})
     End For
 
     count  = data.Count()
@@ -194,15 +191,7 @@ Sub onFetchDone()
     If count = 1 Then suffix = ""
     m.statusLabel.text = count.ToStr() + " result" + suffix + " — Down to browse"
 
-    root = CreateObject("roSGNode", "ContentNode")
-    For i = 0 To labels.Count() - 1
-        item = root.CreateChild("ContentNode")
-        item.title = labels[i]
-        If thumbURLs[i] <> ""
-            item.HDGRIDPOSTERURL = thumbURLs[i]
-        End If
-    End For
-    m.thumbGrid.content = root
+    m.thumbGrid.content = videoRows(rows)
     m.thumbGrid.visible = True
 End Sub
 
