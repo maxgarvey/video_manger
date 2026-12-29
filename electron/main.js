@@ -5,6 +5,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { findPorts, request } = require('./net');
+const updater = require('./updater');
 
 const IS_WIN = process.platform === 'win32';
 const READY_TIMEOUT_MS = 30000;
@@ -278,8 +279,14 @@ function setKeepAwake(on) {
 function createTray() {
   const icon = nativeImage.createFromPath(path.join(__dirname, 'tray.png'));
   tray = new Tray(icon);
-  tray.setToolTip('Video Manger');
+  tray.setToolTip(`Video Manger ${app.getVersion()}`);
   tray.on('click', showWindow);
+  tray.on('balloon-click', () => { if (updater.isReady()) updater.check('manual'); });
+  updateTrayMenu();
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Video Manger', click: showWindow },
     { label: 'Add movie folder…', click: chooseFolder },
@@ -300,13 +307,21 @@ function createTray() {
       },
     },
     { type: 'separator' },
+    ...(app.isPackaged ? [updater.menuItem()] : []),
     { label: 'Quit', click: () => app.quit() },
   ]));
 }
 
 // ── App lifecycle ────────────────────────────────────────────────────────────
 
-app.on('second-instance', () => { if (ports) showWindow(); });
+// `"Video Manger.exe" --update` updates the running app without asking.
+app.on('second-instance', (_, argv) => {
+  if (argv.includes('--update')) {
+    if (IS_WIN && app.isPackaged && tray) updater.check('install');
+  } else if (ports) {
+    showWindow();
+  }
+});
 
 app.whenReady().then(async () => {
   // Fixed ports, so the Roku and bookmarks keep working between launches.
@@ -326,6 +341,13 @@ app.whenReady().then(async () => {
     }
     setKeepAwake(readPrefs().keepAwake !== false);
     createTray();
+    if (app.isPackaged) {
+      updater.start({
+        stopServer: () => { quitting = true; return stopGoServer(); },
+        notify: (title, content) => tray.displayBalloon({ title, content }),
+        changed: updateTrayMenu,
+      });
+    }
   }
 
   if (!process.argv.includes('--hidden')) {

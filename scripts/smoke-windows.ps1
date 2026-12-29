@@ -62,6 +62,28 @@ if ($reply -notmatch '^VIDEO_MANGER 8080') { Fail "discovery replied '$reply'" }
 $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 if (-not ($run.PSObject.Properties.Value -match 'Video Manger.exe.*--hidden')) { Fail 'not set to start at sign-in' }
 
+# Update to the newer build the way the app does it, with a local folder
+# standing in for GitHub Releases.
+$feed = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', 'dist-next' -PassThru -WindowStyle Hidden
+$cfg = "$dir\resources\app-update.yml"
+if ((Get-Content $cfg -Raw) -notmatch 'provider: github') { Fail 'updates are not set to come from GitHub' }
+"provider: generic`nurl: http://127.0.0.1:8765`nupdaterCacheDirName: video-manger-updater" | Set-Content $cfg
+Start-Process $exe -ArgumentList '--update'
+$updated = $false
+foreach ($i in 1..180) {
+  Start-Sleep 1
+  if ((Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo.ProductVersion -notlike '99.*') { continue }
+  try { Invoke-RestMethod "$base/info" -TimeoutSec 2 | Out-Null; $updated = $true; break } catch { }
+}
+Stop-Process $feed -Force
+if (-not $updated) {
+  Get-Content "$env:APPDATA\Video Manger\updater.log" -ErrorAction SilentlyContinue
+  Fail 'update did not install and restart'
+}
+if (@(Invoke-RestMethod "$base/api/videos").Count -ne 1) { Fail 'library lost in the update' }
+netsh advfirewall firewall show rule name="Video Manger" | Out-Null
+if ($LASTEXITCODE -ne 0) { Fail 'firewall rule lost in the update' }
+
 # If the desktop app dies, the server must not be left behind.
 Get-Process 'Video Manger' | Stop-Process -Force
 foreach ($i in 1..15) {

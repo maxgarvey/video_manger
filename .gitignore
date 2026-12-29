@@ -26,6 +26,7 @@ localhost+2*.pem
 
 # electron-builder output
 dist/
+dist-next/
 
 # Windows installer inputs
 build/win/

@@ -30,6 +30,9 @@ changed on the PC itself. Start the server with `-password` to manage it from
 elsewhere after logging in, or `-lan-manage` for the old open behaviour. With a
 password set, the Roku can still browse and play while Roku support is enabled.
 
+The app looks for a new version once a day and downloads it. Choose *Install
+version…* from the tray icon (or *Check for updates…* to look right away).
+
 To let the Roku wake a sleeping PC, enable Wake-on-LAN in the PC's BIOS and
 network adapter settings (wired connections only, on most PCs).
 

@@ -3,6 +3,7 @@ name: Windows installer
 on:
   push:
     branches: [main, windows-roku]
+    tags: ['v*'] # publishes a release, which installed copies update to
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -57,6 +58,12 @@ jobs:
           CGO_ENABLED: 0
         run: go build -trimpath -ldflags "-s -w" -o build/win/video_manger.exe .
 
+      - name: Tag matches the app version
+        if: github.ref_type == 'tag'
+        run: |
+          $v = 'v' + (Get-Content package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne $v) { throw "tag $env:GITHUB_REF_NAME but package.json says $v" }
+
       - run: npm ci
       - run: npm test
 
@@ -64,6 +71,11 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npx electron-builder --win --publish never
+
+      - name: Build a newer version to update to
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npx electron-builder --win --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
 
       - name: Install and try it out
         run: ./scripts/smoke-windows.ps1
@@ -73,3 +85,28 @@ jobs:
           name: VideoManger-Setup
           path: dist/VideoManger-Setup-*.exe
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: update-metadata
+          path: |
+            dist/latest.yml
+            dist/VideoManger-Setup-*.blockmap
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Video Manger ${GITHUB_REF_NAME#v}" --generate-notes
