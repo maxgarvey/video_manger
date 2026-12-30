@@ -8,6 +8,7 @@ const { findPorts, request } = require('./net');
 const updater = require('./updater');
 
 const IS_WIN = process.platform === 'win32';
+const CAN_UPDATE = IS_WIN && app.isPackaged;
 const READY_TIMEOUT_MS = 30000;
 const MAX_RESTARTS = 5; // within RESTART_WINDOW_MS
 const RESTART_WINDOW_MS = 10 * 60 * 1000;
@@ -205,6 +206,7 @@ function showWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      ...(CAN_UPDATE && { preload: path.join(__dirname, 'preload.js') }),
       // Prevent Chromium from degrading media playback when the window loses focus.
       backgroundThrottling: false,
     },
@@ -341,11 +343,15 @@ app.whenReady().then(async () => {
     }
     setKeepAwake(readPrefs().keepAwake !== false);
     createTray();
-    if (app.isPackaged) {
+    if (CAN_UPDATE) {
       updater.start({
         stopServer: () => { quitting = true; return stopGoServer(); },
         notify: (title, content) => tray.displayBalloon({ title, content }),
-        changed: updateTrayMenu,
+        changed: () => {
+          updateTrayMenu();
+          mainWindow?.webContents.send('updates:changed', updater.state());
+        },
+        isOurPage: url => new URL(url).origin === `http://localhost:${ports.http}`,
       });
     }
   }

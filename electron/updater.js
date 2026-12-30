@@ -1,13 +1,13 @@
 // Updates from GitHub Releases (Windows). Downloads happen in the background;
 // installing restarts the app, so it waits for a click.
-const { app, dialog } = require('electron');
+const { app, dialog, ipcMain } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('fs');
 const path = require('path');
 
 const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 
-let hooks = null; // { stopServer, notify, changed }
+let hooks = null; // { stopServer, notify, changed, isOurPage }
 let status = 'idle'; // idle | checking | downloading | ready | installing
 let version = '';
 
@@ -89,8 +89,20 @@ function menuItem() {
   return { label: labels[status], enabled: status === 'idle' || status === 'ready', click: () => check('manual') };
 }
 
+// For the button in the page's settings (preload.js).
+const state = () => {
+  const { label, enabled } = menuItem();
+  return { version: app.getVersion(), label, enabled };
+};
+
 function start(h) {
   hooks = h;
+  const answer = (channel, f) => ipcMain.handle(channel, e => {
+    if (!e.senderFrame || !hooks.isOurPage(e.senderFrame.url)) throw new Error('not allowed');
+    return f();
+  });
+  answer('updates:state', state);
+  answer('updates:check', () => { check('manual'); });
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = false; // would raise a prompt during shutdown
   autoUpdater.logger = {
@@ -101,4 +113,4 @@ function start(h) {
   setInterval(() => check('background'), CHECK_EVERY_MS);
 }
 
-module.exports = { start, check, menuItem, isReady: () => status === 'ready' };
+module.exports = { start, check, menuItem, state, isReady: () => status === 'ready' };

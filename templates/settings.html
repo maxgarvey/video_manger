@@ -56,6 +56,26 @@
   </div>
 </form>
 
+<!-- Only in the Windows app, which can update itself (electron/preload.js). -->
+<div id="app-updates" hidden style="margin-top:1.5rem">
+  <h2 class="section-label">Updates</h2>
+  <p style="font-size:0.82rem;color:#888;margin:0.5rem 0">Video Manger <span id="app-version"></span></p>
+  <button id="app-update-check" type="button" class="btn-sm" onclick="desktopUpdates.check()">Check for updates…</button>
+</div>
+<script>
+  if (window.desktopUpdates) (function() {
+    function show(state) {
+      document.getElementById('app-version').textContent = state.version;
+      var button = document.getElementById('app-update-check');
+      button.textContent = state.label;
+      button.disabled = !state.enabled;
+      document.getElementById('app-updates').hidden = false;
+    }
+    desktopUpdates.onChange(show);
+    desktopUpdates.state().then(show);
+  })();
+</script>
+
 <div style="margin-top:1.5rem;display:flex;flex-direction:column;gap:0.5rem">
   <h2 class="section-label">Library</h2>
   <button class="btn-sm"

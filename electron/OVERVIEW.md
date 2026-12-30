@@ -8,7 +8,7 @@ The Go server is a headless process — users normally start it from a terminal 
 
 ## File
 
-`main.js` — Electron main process (Node.js). There is no renderer-process code; the window simply loads the Go server's existing HTML UI over HTTP.
+`main.js` — Electron main process (Node.js). Apart from the small bridge in `preload.js`, there is no renderer-process code; the window simply loads the Go server's existing HTML UI over HTTP.
 
 ## How It Works
 
@@ -24,7 +24,7 @@ The Go server is a headless process — users normally start it from a terminal 
 
 The app lives in the tray: closing the window leaves the server running. On first launch it asks for a movie folder and registers itself to start at sign-in with `--hidden`. "Keep this PC awake" (default on) uses `powerSaveBlocker`. Preferences are in `<userData>/desktop.json`.
 
-`updater.js` updates the app from this repo's GitHub Releases. To publish one, bump `version` in `package.json`, commit, and push a matching tag (`git tag v1.3.0 && git push origin v1.3.0`): `windows.yml` builds, tests and releases it, and installed copies pick it up within a day. The build is not code-signed, so an update is only checked against the SHA-512 in the release itself: anyone who can publish releases here can update every installed copy. Its log is `<userData>/updater.log`.
+`updater.js` updates the app from this repo's GitHub Releases. The page's settings have a button for it, through `preload.js`; that bridge exists only in the packaged Windows app and answers only our own page. To publish one, bump `version` in `package.json`, commit, and push a matching tag (`git tag v1.3.0 && git push origin v1.3.0`): `windows.yml` builds, tests and releases it, and installed copies pick it up within a day. The build is not code-signed, so an update is only checked against the SHA-512 in the release itself: anyone who can publish releases here can update every installed copy. Its log is `<userData>/updater.log`.
 
 `build/installer.nsh` adds a firewall rule limited to the local subnet.
 
