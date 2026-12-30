@@ -14,6 +14,9 @@ func TestTidyName(t *testing.T) {
 		"1917.2019.1080p.mkv":                                    "1917 (2019)",
 		"Show.S01E02.The.Pilot.720p.WEB-DL.mkv":                  "Show S01E02 The Pilot",
 		"Mr. Bean.avi":                                           "Mr. Bean",
+		"Blade.Runner.2049.2017.1080p.BluRay.mkv":                "Blade Runner 2049 (2017)",
+		"Blade Runner 2049 [1080p].mkv":                          "Blade Runner 2049",
+		"Wonder.Woman.1984.2020.1080p.mkv":                       "Wonder Woman 1984 (2020)",
 		"1984.mp4":                                               "1984",
 		"home_video.mov":                                         "home video",
 	} {

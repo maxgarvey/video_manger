@@ -476,8 +476,8 @@
     .then(function(d){
       if (d.position > 1) {
         vid.addEventListener('loadedmetadata', function() {
-          // If within 5 seconds of the end, start over.
-          var pos = (vid.duration && d.position >= vid.duration - 5) ? 0 : d.position;
+          // Finished last time (finishedAtShare in home.go): start over.
+          var pos = (vid.duration && d.position >= vid.duration * 0.95) ? 0 : d.position;
           if (pos > 0) vid.currentTime = pos;
         }, { once: true });
       }

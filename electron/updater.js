@@ -4,12 +4,14 @@ const { app, dialog, ipcMain } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('fs');
 const path = require('path');
+const { startInstaller } = require('./install');
 
 const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 
-let hooks = null; // { stopServer, notify, changed, isOurPage }
+let hooks = null; // { stopServer, resumeServer, notify, changed, isOurPage }
 let status = 'idle'; // idle | checking | downloading | ready | installing
 let version = '';
+let installer = ''; // path of the downloaded installer
 
 function log(level, msg) {
   const line = `${new Date().toISOString()} ${level} ${msg && msg.stack ? msg.stack : msg}\n`;
@@ -28,7 +30,16 @@ function info(message, detail) {
 async function install() {
   setStatus('installing');
   await hooks.stopServer(); // the installer replaces the server's files
-  autoUpdater.quitAndInstall(true, true);
+  // autoUpdater.quitAndInstall() would quit without waiting for the answer to
+  // Windows' permission prompt, leaving nothing running after a No.
+  if (await startInstaller(path.join(process.resourcesPath, 'elevate.exe'), installer)) {
+    app.quit();
+    return;
+  }
+  log('warn', 'the installer was not allowed to start');
+  await hooks.resumeServer();
+  setStatus('ready');
+  await info('The update was not installed', 'Windows did not get permission to install it. Video Manger is still running, and you can try again whenever you like.');
 }
 
 async function offer() {
@@ -63,7 +74,7 @@ async function check(mode) {
     version = result.updateInfo.version;
     setStatus('downloading');
     if (mode === 'manual') hooks.notify('Downloading an update', `Version ${version} is on its way.`);
-    await result.downloadPromise;
+    [installer] = await result.downloadPromise;
     setStatus('ready');
   } catch (err) {
     log('error', err);

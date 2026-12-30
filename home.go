@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/maxgarvey/video_manger/store"
 )
@@ -15,7 +17,7 @@ import (
 const (
 	shelfSize       = 12
 	resumeAfterS    = 30   // less than this isn't worth resuming
-	finishedAtShare = 0.95 // the rest is credits
+	finishedAtShare = 0.95 // the rest is credits; also in templates/player.html
 )
 
 type homeCard struct {
@@ -106,7 +108,7 @@ func timeLeft(seconds float64) string {
 }
 
 var (
-	nameYear    = regexp.MustCompile(`^(.+?)[ (\[]+((?:19|20)\d\d)(?:[ )\]]|$)`)
+	nameYear    = regexp.MustCompile(`[ (\[](?:19|20)\d\d\b`)
 	nameEpisode = regexp.MustCompile(`(?i)\bS\d{1,2} ?E\d{1,3}\b`)
 	nameJunk    = regexp.MustCompile(`(?i)[ (\[]+(?:480p|720p|1080p|2160p|4k|bluray|blu-ray|brrip|bdrip|dvdrip|web-?dl|web-?rip|hdtv|x26[45]|h ?26[45]|hevc)\b.*$`)
 )
@@ -119,10 +121,18 @@ func tidyName(filename string) string {
 	if !strings.Contains(name, " ") {
 		name = strings.NewReplacer(".", " ", "_", " ").Replace(name)
 	}
-	if m := nameYear.FindStringSubmatch(name); m != nil && !nameEpisode.MatchString(name) {
-		name = m[1] + " (" + m[2] + ")"
-	} else {
-		name = nameJunk.ReplaceAllString(name, "")
+	name = nameJunk.ReplaceAllString(name, "")
+	if !nameEpisode.MatchString(name) {
+		// The last believable year is the release: "Blade Runner 2049 2017".
+		years := nameYear.FindAllStringIndex(name, -1)
+		for i := len(years) - 1; i >= 0; i-- {
+			start, end := years[i][0], years[i][1]
+			title, year := strings.TrimRight(name[:start], " (["), name[start+1:end]
+			if n, _ := strconv.Atoi(year); title != "" && n <= time.Now().Year()+1 {
+				name = title + " (" + year + ")"
+				break
+			}
+		}
 	}
 	if name = strings.TrimSpace(name); name == "" {
 		return base

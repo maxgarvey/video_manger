@@ -379,7 +379,8 @@ func (s *server) handleDelogo(w http.ResponseWriter, r *http.Request) {
 		dstName = freeOutputName(dir, stem, "_delogo", ext)
 		dst = filepath.Join(dir, dstName)
 	} else {
-		dst = src + ".delogotmp"
+		// ffmpeg picks the format from the extension, so it has to come last.
+		dst = filepath.Join(dir, tempPrefix+"delogo_"+stem+ext)
 	}
 
 	// The re-encode runs as a background job; progress streams to the client

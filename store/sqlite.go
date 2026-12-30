@@ -154,19 +154,20 @@ func (s *SQLiteStore) RenameDirectory(ctx context.Context, id int64, newPath str
 		return err
 	}
 	// Update video directory_path: replace old path prefix with new path.
-	// This handles both exact matches (videos in the root) and subfolders.
+	// This handles both exact matches (videos in the root) and subfolders,
+	// which Windows separates with a backslash.
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE videos SET directory_path = ? || SUBSTR(directory_path, LENGTH(?) + 1)
-		 WHERE directory_id = ? AND (directory_path = ? OR directory_path LIKE ? || '/%')`,
-		newPath, oldPath, id, oldPath, oldPath); err != nil {
+		 WHERE directory_id = ? AND (directory_path = ? OR SUBSTR(directory_path, 1, LENGTH(?) + 1) IN (? || '/', ? || '\'))`,
+		newPath, oldPath, id, oldPath, oldPath, oldPath, oldPath); err != nil {
 		tx.Rollback() //nolint:errcheck
 		return err
 	}
 	// Update thumbnail paths that fall under the old directory.
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE videos SET thumbnail_path = ? || SUBSTR(thumbnail_path, LENGTH(?) + 1)
-		 WHERE directory_id = ? AND thumbnail_path LIKE ? || '/%'`,
-		newPath, oldPath, id, oldPath); err != nil {
+		 WHERE directory_id = ? AND SUBSTR(thumbnail_path, 1, LENGTH(?) + 1) IN (? || '/', ? || '\')`,
+		newPath, oldPath, id, oldPath, oldPath, oldPath); err != nil {
 		tx.Rollback() //nolint:errcheck
 		return err
 	}

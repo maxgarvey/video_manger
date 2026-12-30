@@ -190,6 +190,13 @@ function stopGoServer() {
   });
 }
 
+// Undoes stopping for an update that then wasn't allowed to install.
+async function resumeGoServer() {
+  quitting = false;
+  if (!goProcess) startGoServer();
+  if (await waitForServer() && mainWindow) mainWindow.reload();
+}
+
 // ── Window ───────────────────────────────────────────────────────────────────
 
 function showWindow() {
@@ -272,12 +279,13 @@ const startsAtLogin = () => app.getLoginItemSettings({ args: LOGIN_ARGS }).openA
 const setStartAtLogin = on => app.setLoginItemSettings({ openAtLogin: on, args: LOGIN_ARGS });
 
 async function refreshServerMode() {
+  const before = serverMode;
   try {
     const res = await request(ports.http, 'GET', '/server-mode');
     if (res.status === 200) serverMode = JSON.parse(res.body).on;
   } catch { /* keep the last known state */ }
   updateKeepAwake();
-  updateTrayMenu();
+  if (serverMode !== before) updateTrayMenu(); // may be open right now
 }
 
 async function setServerMode(on) {
@@ -288,6 +296,7 @@ async function setServerMode(on) {
       "htmx.ajax('GET', '/settings', {target: '#settings-panel', swap: 'innerHTML'}); 0").catch(() => {});
   } catch (err) {
     dialog.showErrorBox('Could not change server mode', err.message);
+    updateTrayMenu(); // untick what the click ticked
   }
   await refreshServerMode();
 }
@@ -381,6 +390,7 @@ app.whenReady().then(async () => {
     if (CAN_UPDATE) {
       updater.start({
         stopServer: () => { quitting = true; return stopGoServer(); },
+        resumeServer: resumeGoServer,
         notify: (title, content) => tray.displayBalloon({ title, content }),
         changed: () => {
           updateTrayMenu();

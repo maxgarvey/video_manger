@@ -120,7 +120,9 @@ func DelogoProgress(ctx context.Context, src, dst string,
 	x, y, w, h int, fillColor string, totalSecs float64, send func(string)) error {
 	vf := fmt.Sprintf("drawbox=x=%d:y=%d:w=%d:h=%d:color=%s:t=fill", x, y, w, h, fillColor)
 	args := []string{"-y", "-i", src, "-progress", "pipe:1", "-nostats",
-		"-vf", vf, "-c:v", "libx264", "-c:a", "copy", dst}
+		// Keep every audio and subtitle track: this may replace the original.
+		"-map", "0:v:0", "-map", "0:a?", "-map", "0:s?",
+		"-vf", vf, "-c:v", "libx264", "-c:a", "copy", "-c:s", "copy", dst}
 	return runProgress(ctx, args, totalSecs, send)
 }
 

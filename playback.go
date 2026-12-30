@@ -206,7 +206,7 @@ func (s *server) handleAPIPlayback(w http.ResponseWriter, r *http.Request) {
 	if info.Duration > 0 {
 		pb.DurationS = info.Duration
 	}
-	if pb.DurationS > 0 && pb.PositionS > pb.DurationS*0.97 {
+	if pb.DurationS > 0 && pb.PositionS >= pb.DurationS*finishedAtShare {
 		pb.PositionS = 0 // finished last time; start over
 	}
 	pb.Subtitles = s.listSubtitles(video, info)

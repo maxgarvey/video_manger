@@ -120,8 +120,12 @@ func inferVideoType(filename string, seasonNum, _ int, tags []string) string {
 }
 
 // markProbed records that path has been ffprobe'd this process and reports
-// whether it already had been.
+// whether it already had been. A file that has changed since, such as one that
+// was still being copied, counts as new.
 func (s *server) markProbed(path string) bool {
+	if fi, err := os.Stat(path); err == nil {
+		path = fmt.Sprintf("%s|%d|%d", path, fi.Size(), fi.ModTime().UnixNano())
+	}
 	s.probedPathsMu.Lock()
 	defer s.probedPathsMu.Unlock()
 	if s.probedPaths == nil {
@@ -569,10 +573,13 @@ func folderLabel(path string) string {
 	return b
 }
 
-// isVideoFile reports whether name has a video file extension.
+// tempPrefix starts the names of unfinished files written beside a video.
+const tempPrefix = ".vm_tmp_"
+
+// isVideoFile reports whether name is a finished video, going by its extension.
 func isVideoFile(name string) bool {
 	// macOS writes "._Movie.mkv" companion files to exFAT/FAT drives.
-	if strings.HasPrefix(name, "._") {
+	if strings.HasPrefix(name, "._") || strings.HasPrefix(name, tempPrefix) {
 		return false
 	}
 	switch strings.ToLower(filepath.Ext(name)) {
