@@ -1,0 +1,2 @@
+# The channel is built into the server, so its bytes must not depend on the OS.
+roku/** text=auto eol=lf

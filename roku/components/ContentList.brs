@@ -8,12 +8,19 @@ Sub init()
     m.pendingMode  = ""
     m.fetchTask    = Invalid
     m.randomTask   = Invalid
+    m.updateTask   = Invalid
+    m.updateReady  = False
+    m.updating     = False
+    m.updateChecks = 0
     m.useThumbGrid = False
 
     m.list        = m.top.FindNode("list")
     m.thumbGrid   = m.top.FindNode("thumbGrid")
     m.titleLabel  = m.top.FindNode("titleLabel")
     m.statusLabel = m.top.FindNode("statusLabel")
+
+    m.updateTimer = m.top.FindNode("updateTimer")
+    m.updateTimer.ObserveField("fire", "checkForUpdate")
 
     m.list.ObserveField("itemSelected",      "onItemSelected")
     m.thumbGrid.ObserveField("itemSelected", "onThumbGridSelected")
@@ -155,6 +162,85 @@ Sub loadMenu()
     ]
 
     populateList(labels)
+    checkForUpdate()
+End Sub
+
+' ── Updating this channel ─────────────────────────────────────────────────────
+'
+' The PC installs updates (see roku_update.go); this only asks it to. A PC
+' running a version without that answers with an error, which is ignored.
+
+Sub checkForUpdate()
+    ' Skip if a check is still in flight.
+    If m.updateTask <> Invalid Then Return
+    If m.updating
+        m.updateChecks = m.updateChecks + 1
+        If m.updateChecks > 60
+            stopUpdating("The update is taking too long. Try again, or check Settings on your PC.")
+            Return
+        End If
+    End If
+    m.updateTask = CreateObject("roSGNode", "HttpTask")
+    m.updateTask.url = m.top.serverURL + "/roku/update" + versionQuery()
+    m.updateTask.ObserveField("result", "onUpdateStatus")
+    m.updateTask.ObserveField("errMsg", "onUpdateStatusError")
+    m.updateTask.control = "RUN"
+End Sub
+
+Sub onUpdateStatus()
+    status = ParseJSON(m.updateTask.result)
+    m.updateTask = Invalid
+    If Type(status) <> "roAssociativeArray" Or status.available = Invalid Then Return
+
+    If m.updating
+        ' A finished update closes the channel, so only failures end up here.
+        If Not status.updating And status.error <> "" Then stopUpdating(status.error)
+        Return
+    End If
+
+    m.updateReady = status.ready
+    If status.available And m.items.Count() > 0 And m.items[m.items.Count() - 1].menuAction <> "update"
+        ' Added to the existing list so the highlighted item stays put.
+        item = m.list.content.CreateChild("ContentNode")
+        item.title = "Update Available"
+        m.items.Push({menuAction: "update"})
+    End If
+End Sub
+
+Sub onUpdateStatusError()
+    m.updateTask = Invalid
+End Sub
+
+Sub startUpdate()
+    If m.updating Then Return
+    If Not m.updateReady
+        m.statusLabel.text = "To turn on updates, open Settings in Video Manger on your PC and enter this Roku's password."
+        checkForUpdate()    ' it may have been entered since
+        Return
+    End If
+    m.updating = True
+    m.updateChecks = 0
+    m.statusLabel.text = "Updating… Video Manger will close and open again."
+    m.updateStart = CreateObject("roSGNode", "HttpTask")
+    m.updateStart.url = m.top.serverURL + "/roku/update"
+    m.updateStart.method = "POST"
+    m.updateStart.ObserveField("errMsg", "onUpdateStartError")
+    m.updateStart.ObserveField("status", "onUpdateStarted")
+    m.updateStart.control = "RUN"
+End Sub
+
+Sub onUpdateStarted()
+    If m.updating And m.updateStart.status = 202 Then m.updateTimer.control = "start"
+End Sub
+
+Sub onUpdateStartError()
+    stopUpdating("The update couldn't be started. Check Settings on your PC.")
+End Sub
+
+Sub stopUpdating(message As String)
+    m.updating = False
+    m.updateTimer.control = "stop"
+    m.statusLabel.text = message
 End Sub
 
 ' ── Data processors (called from onFetchDone on the render thread) ────────────
@@ -433,6 +519,8 @@ Sub handleMenuSelect(item As Object)
         m.randomTask.control = "RUN"
     Else If action = "reconnect"
         m.top.navAction = {type: "push", comp: "Connect", params: {}}
+    Else If action = "update"
+        startUpdate()
     Else If action = "changeServer"
         m.top.navAction = {type: "push", comp: "ServerSetup", params: {}}
     End If

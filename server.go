@@ -76,6 +76,8 @@ type server struct {
 	castLastPoll time.Time // updated on every /roku/poll call
 	castMu       sync.Mutex
 
+	rokuUpdate rokuUpdate // see roku_update.go
+
 	// Playback
 	hls        *hls.Manager // nil when conversion is unavailable
 	media      mediaCache
@@ -373,6 +375,9 @@ func (s *server) routes() http.Handler {
 		r.Post("/roku/cast/{id}", s.handleRokuCast)
 		r.Get("/roku/poll", s.handleRokuPoll)
 		r.Get("/roku/connected", s.handleRokuConnected)
+		r.Get("/roku/update", s.handleRokuUpdateStatus)
+		r.Post("/roku/update", s.handleRokuUpdate)
+		r.Post("/roku/update/password", s.handleRokuPassword)
 	})
 
 	return r

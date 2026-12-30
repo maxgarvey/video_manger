@@ -1,7 +1,7 @@
 {
   "private": true,
   "name": "video-manger",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Self-hosted video library manager",
   "author": "Max Garvey",
   "main": "electron/main.js",
@@ -9,6 +9,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "start": "electron .",
+    "version": "node scripts/roku-version.js",
     "dist": "electron-builder"
   },
   "devDependencies": {

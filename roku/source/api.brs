@@ -98,6 +98,15 @@ Function urlEncode(s As String) As String
 End Function
 
 ' ---------------------------------------------------------------------------
+' versionQuery() As String
+'
+' Tells the PC which version of the channel this is, so it can offer updates.
+' ---------------------------------------------------------------------------
+Function versionQuery() As String
+    Return "?version=" + CreateObject("roAppInfo").GetVersion()
+End Function
+
+' ---------------------------------------------------------------------------
 ' formatDuration(seconds As Float) As String
 '
 ' Converts a duration in seconds to a human-readable "H:MM:SS" or "M:SS"

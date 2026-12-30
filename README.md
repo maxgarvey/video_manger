@@ -112,6 +112,7 @@ video_manger/
 ├── handlers_directories.go directory management, upload import, yt-dlp, fs browser
 ├── handlers_metadata.go    file metadata, video fields, tags list, TMDB lookup, settings
 ├── handlers_roku.go        cast-to-Roku queue (web UI → Roku)
+├── roku_update.go          installs the built-in channel on the Roku
 ├── library.go              directory sync, show/type inference, sidecar JSON
 ├── tls.go                  self-signed cert generation (HTTPS/HTTP2)
 ├── store/

@@ -19,6 +19,7 @@ A self-hosted video library manager for local and LAN use. A single binary serve
 | `handlers_metadata.go` | File metadata edit, video fields, TMDB lookup, settings |
 | `handlers_api.go` | JSON API (`/api/*`) for Roku and third-party clients |
 | `handlers_roku.go` | Cast queue (web UI → Roku) |
+| `roku_update.go` | Installs the built-in Roku channel on the Roku |
 | `library.go` | Directory scanner, metadata inference, sidecar JSON, thumbnail generation |
 | `tls.go` | Self-signed ECDSA-P256 TLS certificate generation |
 

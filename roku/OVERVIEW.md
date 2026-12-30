@@ -89,6 +89,7 @@ All requests include `Accept-Encoding: gzip` and `Accept: application/json`. Bot
 | `GET /api/videos?q=…` | Search — live full-text search |
 | `GET /api/random` | Quick-play random unwatched video |
 | `GET /roku/poll` | Cast queue polling (every 2 s) |
+| `GET`, `POST /roku/update` | ContentList — check for and start an update of the channel |
 | `GET /roku/connected` | Liveness check from web UI |
 | `GET /video/{id}` | Video stream (HTTP range requests) |
 | `GET /videos/{id}/thumbnail` | Thumbnail images |
@@ -104,6 +105,17 @@ make roku-deploy ROKU_IP=192.168.86.35 ROKU_PASS=rokudev
 This zips the channel directory and uploads it to the Roku device's developer installer. The device must be in developer mode (`Settings → System → Advanced → Developer mode`).
 
 `make roku` alone builds the zip without deploying.
+
+### Updates from the PC
+
+The server binary contains this channel (`roku_update.go`) and can install it, so after the first install nobody needs `make roku-deploy`:
+
+- The channel sends its version with every `/roku/poll`. The server remembers the first Roku it sees by serial number.
+- The developer password is entered once in Settings on the PC, checked with the Roku, and stored in the server's database.
+- When the built-in channel is newer, Settings shows **Update Roku app** and the channel's menu shows **Update Available**. Nothing installs until one of them is chosen.
+- `POST /roku/update` is only accepted from the PC itself and from that Roku.
+
+The channel always has the same version number as the app: `npm version` sets both (`scripts/roku-version.js`), and `TestRokuVersionMatchesApp` checks it.
 
 ## Known BrightScript Gotchas
 

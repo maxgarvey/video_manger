@@ -130,6 +130,68 @@
   })();
 </script>
 
+{{if and .RokuEnabled .OnThisComputer}}
+<div id="roku-app" style="margin-top:1.5rem;display:none;flex-direction:column;gap:0.5rem;align-items:flex-start">
+  <h2 class="section-label">Roku app</h2>
+  <p id="roku-app-note" style="font-size:0.82rem;color:#888;margin:0"></p>
+  <button id="roku-app-update" type="button" class="btn-sm">Update Roku app</button>
+  <form id="roku-app-setup" style="display:flex;flex-direction:column;gap:0.3rem;margin:0">
+    <label for="roku-app-password" style="font-size:0.8rem;color:#aaa">Roku developer password</label>
+    <div style="display:flex;gap:0.3rem">
+      <input id="roku-app-password" type="password" autocomplete="off" required class="input-dark" style="padding:0.3rem 0.5rem;font-size:0.82rem">
+      <button type="submit" class="btn-sm">Save</button>
+    </div>
+    <span style="font-size:0.75rem;color:#888">The one you chose when turning on developer mode on the Roku. You only need to enter it once.</span>
+  </form>
+</div>
+<script>
+  (function() {
+    var box = document.getElementById('roku-app');
+    var note = document.getElementById('roku-app-note');
+    var button = document.getElementById('roku-app-update');
+    var setup = document.getElementById('roku-app-setup');
+    var password = document.getElementById('roku-app-password');
+
+    function show(s) {
+      if (!box.isConnected) return; // settings were closed or redrawn
+      box.style.display = 'flex';
+      button.hidden = !s.available || !s.ready;
+      button.disabled = s.updating;
+      button.textContent = s.updating ? 'Updating…' : 'Update Roku app';
+      // Ask again after a failure, which may be down to a changed password.
+      setup.style.display = s.address && !s.updating && (!s.ready || s.error) ? 'flex' : 'none';
+      if (s.updating) note.textContent = 'Installing version ' + s.latest + '. The Roku will open Video Manger when it\'s done.';
+      else if (s.error) note.textContent = s.error;
+      else if (!s.address) note.textContent = 'Open Video Manger on the Roku once, then come back here to set up updates.';
+      else if (s.available) note.textContent = 'Version ' + s.latest + ' is ready to install.' + (s.ready ? '' : ' Enter the Roku\'s password to turn on updates.');
+      else note.textContent = 'Version ' + s.installed + ' is up to date.' + (s.ready ? '' : ' Enter the Roku\'s password to turn on updates.');
+      if (s.updating) setTimeout(refresh, 2000);
+    }
+    function request(url, options) {
+      return fetch(url, options).then(function(r) {
+        if (r.ok) return r.json();
+        return r.text().then(function(t) { throw new Error(t); });
+      });
+    }
+    function fail(err) { note.textContent = err.message || 'That didn\'t work. Try again.'; button.disabled = false; }
+    function refresh() { return request('/roku/update').then(show).catch(fail); }
+
+    button.onclick = function() {
+      if (!confirm('Update the Roku app now? This closes whatever is playing on the Roku.')) return;
+      button.disabled = true;
+      request('/roku/update', {method: 'POST'}).then(show).catch(fail);
+    };
+    setup.onsubmit = function(e) {
+      e.preventDefault();
+      note.textContent = 'Checking the password…';
+      request('/roku/update/password', {method: 'POST', body: new URLSearchParams({password: password.value})})
+        .then(function(s) { password.value = ''; show(s); }).catch(fail);
+    };
+    refresh();
+  })();
+</script>
+{{end}}
+
 <div style="margin-top:1.5rem;display:flex;flex-direction:column;gap:0.5rem">
   <h2 class="section-label">Library</h2>
   <button class="btn-sm"

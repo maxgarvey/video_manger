@@ -47,7 +47,7 @@ func isLocalNetwork(r *http.Request) bool {
 var viewerWrite = regexp.MustCompile(`^/videos/(\d+/(progress|watched|rating)|batch-progress)$`)
 
 // rokuRead matches everything the Roku channel fetches.
-var rokuRead = regexp.MustCompile(`^/(info|roku/poll|video/\d+|hls/.+|videos/\d+/(thumbnail|subs/[^/]+)|` +
+var rokuRead = regexp.MustCompile(`^/(info|roku/(poll|update)|video/\d+|hls/.+|videos/\d+/(thumbnail|subs/[^/]+)|` +
 	`api/(videos|browse|random|shows|tags|recently-watched)(/.*)?)$`)
 
 func isRead(r *http.Request) bool { return r.Method == http.MethodGet || r.Method == http.MethodHead }
@@ -56,7 +56,8 @@ func isRokuRequest(r *http.Request) bool {
 	if isRead(r) {
 		return rokuRead.MatchString(r.URL.Path)
 	}
-	return r.Method == http.MethodPost && viewerWrite.MatchString(r.URL.Path)
+	// handleRokuUpdate itself turns away everyone but the Roku.
+	return r.Method == http.MethodPost && (viewerWrite.MatchString(r.URL.Path) || r.URL.Path == "/roku/update")
 }
 
 // trustedHost reports whether a Host header names this machine directly.

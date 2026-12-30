@@ -71,7 +71,7 @@ Sub onCastPollTick()
 
     m.castPollTask = CreateObject("roSGNode", "HttpTask")
     If m.castPollTask = Invalid Then Return
-    m.castPollTask.url = m.serverURL + "/roku/poll"
+    m.castPollTask.url = m.serverURL + "/roku/poll" + versionQuery()
     m.castPollTask.ObserveField("result", "onCastPollResult")
     m.castPollTask.ObserveField("errMsg",  "onCastPollDone")
     m.castPollTask.ObserveField("status",  "onCastPollDone")

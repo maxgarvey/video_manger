@@ -18,6 +18,7 @@
         <field id="exitChannel" type="boolean" value="false" />
     </interface>
 
+    <script type="text/brightscript" uri="pkg:/source/api.brs" />
     <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
 
     <children>

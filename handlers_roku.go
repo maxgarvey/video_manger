@@ -66,6 +66,7 @@ func (s *server) handleRokuPoll(w http.ResponseWriter, r *http.Request) {
 	if s.rokuDisabled(w, r) {
 		return
 	}
+	s.noteRoku(r)
 	s.castMu.Lock()
 	s.castLastPoll = time.Now()
 	id := s.castVideoID
