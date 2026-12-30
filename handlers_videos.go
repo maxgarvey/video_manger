@@ -43,10 +43,13 @@ func (s *server) handleInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	rokuEnabled, _ := s.store.GetSetting(r.Context(), "roku_enabled")
+	autoplay, _ := s.store.GetSetting(r.Context(), "autoplay_random")
 	render(w, "index.html", struct {
-		RokuEnabled bool
+		RokuEnabled    bool
+		AutoplayRandom bool
 	}{
-		RokuEnabled: rokuEnabled == "true",
+		RokuEnabled:    rokuEnabled == "true",
+		AutoplayRandom: autoplay == "true",
 	})
 }
 

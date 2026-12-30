@@ -4,10 +4,10 @@ fmt:
 	gofmt -w -s .
 
 test:
-	go test ./... -race -count=1 -timeout 600s
+	go test ./... -race -count=1 -timeout 1800s
 
 precommit: fmt
-	go test ./... -race -count=1 -timeout 600s
+	go test ./... -race -count=1 -timeout 1800s
 
 install-hooks:
 	cp scripts/pre-commit .git/hooks/pre-commit

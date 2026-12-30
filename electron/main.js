@@ -20,6 +20,7 @@ let goProcess = null;
 let quitting = false;
 let awakeBlocker = null;
 let restarts = [];
+let serverMode = true; // whether other devices may connect; the server remembers it
 
 if (process.platform === 'darwin') {
   // Metal ANGLE fails to initialize on Intel Iris GPUs and silently falls back
@@ -216,13 +217,15 @@ function showWindow() {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  // Settings can change server mode too; catch up before the tray is next used.
+  mainWindow.on('blur', () => { if (tray) refreshServerMode(); });
   mainWindow.on('closed', () => {
     mainWindow = null;
     if (IS_WIN && tray && !quitting && !readPrefs().toldAboutTray) {
       writePrefs({ toldAboutTray: true });
       tray.displayBalloon({
         title: 'Video Manger is still running',
-        content: 'Your Roku can keep playing. Right-click this icon to quit.',
+        content: `${serverMode ? 'Your Roku can keep playing. ' : ''}Right-click this icon to quit.`,
       });
     }
   });
@@ -268,6 +271,32 @@ const LOGIN_ARGS = ['--hidden'];
 const startsAtLogin = () => app.getLoginItemSettings({ args: LOGIN_ARGS }).openAtLogin;
 const setStartAtLogin = on => app.setLoginItemSettings({ openAtLogin: on, args: LOGIN_ARGS });
 
+async function refreshServerMode() {
+  try {
+    const res = await request(ports.http, 'GET', '/server-mode');
+    if (res.status === 200) serverMode = JSON.parse(res.body).on;
+  } catch { /* keep the last known state */ }
+  updateKeepAwake();
+  updateTrayMenu();
+}
+
+async function setServerMode(on) {
+  try {
+    const res = await request(ports.http, 'POST', '/server-mode', new URLSearchParams({ on }).toString());
+    if (res.status !== 200) throw new Error(res.body.trim() || `status ${res.status}`);
+    mainWindow?.webContents.executeJavaScript(
+      "htmx.ajax('GET', '/settings', {target: '#settings-panel', swap: 'innerHTML'}); 0").catch(() => {});
+  } catch (err) {
+    dialog.showErrorBox('Could not change server mode', err.message);
+  }
+  await refreshServerMode();
+}
+
+// Only a PC that is serving other devices needs to stay awake.
+function updateKeepAwake() {
+  if (IS_WIN) setKeepAwake(serverMode && readPrefs().keepAwake !== false);
+}
+
 function setKeepAwake(on) {
   if (on && awakeBlocker === null) {
     // Stops the PC from sleeping; the screen may still turn off.
@@ -294,6 +323,12 @@ function updateTrayMenu() {
     { label: 'Add movie folder…', click: chooseFolder },
     { type: 'separator' },
     {
+      label: 'Server mode (share with my network)',
+      type: 'checkbox',
+      checked: serverMode,
+      click: item => setServerMode(item.checked),
+    },
+    {
       label: 'Start when I sign in',
       type: 'checkbox',
       checked: startsAtLogin(),
@@ -305,7 +340,7 @@ function updateTrayMenu() {
       checked: readPrefs().keepAwake !== false,
       click: item => {
         writePrefs({ keepAwake: item.checked });
-        setKeepAwake(item.checked);
+        updateKeepAwake();
       },
     },
     { type: 'separator' },
@@ -341,8 +376,8 @@ app.whenReady().then(async () => {
       setStartAtLogin(true);
       writePrefs({ loginItemSet: true });
     }
-    setKeepAwake(readPrefs().keepAwake !== false);
     createTray();
+    await refreshServerMode();
     if (CAN_UPDATE) {
       updater.start({
         stopServer: () => { quitting = true; return stopGoServer(); },

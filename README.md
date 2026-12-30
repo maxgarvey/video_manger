@@ -20,7 +20,9 @@ browser-based media library — no external media players, no cloud, no fuss.
 3. Open the channel. It finds the PC by itself.
 
 The app stays in the system tray, starts when you sign in and keeps the PC
-awake; both can be switched off from the tray icon. Formats the Roku can't play
+awake; both can be switched off from the tray icon. To keep the library to that
+computer, turn off *Server mode* there or in Settings: the Roku and other
+devices are cut off, and videos still play in the app. Formats the Roku can't play
 are converted on the fly, using the graphics card when possible. On the Roku,
 press `*` to switch subtitles. Tracks inside the movie, `Movie.srt`,
 `Movie.en.srt` and a `Subs` folder are all recognised.

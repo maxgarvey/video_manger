@@ -200,6 +200,8 @@ type Store interface {
 	// ListRecentlyWatched returns up to limit videos ordered by most recent
 	// watch_history entry, each paired with its resume position.
 	ListRecentlyWatched(ctx context.Context, limit int) ([]WatchedVideo, error)
+	// ListRecentlyAdded returns up to limit videos, newest in the library first.
+	ListRecentlyAdded(ctx context.Context, limit int) ([]Video, error)
 	// ListShowSummaries returns one aggregate row per show: tag, ordered by title.
 	ListShowSummaries(ctx context.Context) ([]ShowSummary, error)
 	// Lite variants return only the id and title — much cheaper under DB contention.

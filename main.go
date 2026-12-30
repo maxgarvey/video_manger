@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/grandcat/zeroconf"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/maxgarvey/video_manger/hls"
@@ -247,19 +246,12 @@ func main() {
 		}
 	}
 
-	// mDNS advertises the plain HTTP port so Roku and other LAN devices can
-	// discover the server without TLS configuration.
 	rokuEnabled, _ := s.GetSetting(context.Background(), "roku_enabled")
 	if rokuEnabled == "true" {
-		httpPortInt, _ := strconv.Atoi(*httpPort)
-		mdns, err := zeroconf.Register("video-manger", "_http._tcp", "local.", httpPortInt, nil, nil)
-		if err != nil {
-			slog.Warn("mDNS register failed", "err", err)
-		} else {
-			defer mdns.Shutdown()
-			slog.Info("mDNS registered", "url", "http://video-manger.local:"+*httpPort)
-		}
+		port, _ := strconv.Atoi(*httpPort)
+		srv.sharing.advertise = func() func() { return advertiseMDNS(port) }
 	}
+	srv.loadServerMode(context.Background())
 
 	checkBinaries()
 
@@ -280,13 +272,13 @@ func main() {
 		go srv.startSubtitlePreparer(ctx)
 	}
 	if rokuEnabled == "true" {
-		go startDiscovery(ctx, *httpPort)
+		go startDiscovery(ctx, *httpPort, srv.sharing.on)
 	}
 
 	routes := srv.routes()
 
 	// Plain HTTP — for Roku and other LAN devices that can't use self-signed certs.
-	plainSrv := &http.Server{Addr: ":" + *httpPort, Handler: routes}
+	plainSrv := &http.Server{Addr: ":" + *httpPort, Handler: routes, ConnState: srv.sharing.connState}
 	go func() {
 		if err := plainSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("HTTP server error", "err", err)
@@ -295,7 +287,7 @@ func main() {
 	}()
 
 	// HTTPS (HTTP/2) — for the browser; eliminates the per-host connection limit.
-	tlsSrv := &http.Server{Addr: ":" + *httpsPort, Handler: routes}
+	tlsSrv := &http.Server{Addr: ":" + *httpsPort, Handler: routes, ConnState: srv.sharing.connState}
 	go func() {
 		if err := tlsSrv.ListenAndServeTLS(certFile, keyFile); err != nil && err != http.ErrServerClosed {
 			slog.Error("HTTPS server error", "err", err)
@@ -305,8 +297,12 @@ func main() {
 	slog.Info("HTTP  server started (Roku / LAN)", "url", "http://localhost:"+*httpPort)
 	slog.Info("HTTPS server started (browser)", "url", "https://localhost:"+*httpsPort)
 	slog.Info("NOTE: first HTTPS visit will show a cert warning — click Advanced → Proceed to accept the self-signed cert")
-	for _, addr := range localAddresses(*httpPort) {
-		slog.Info("LAN address", "url", addr)
+	if srv.sharing.on() {
+		for _, addr := range localAddresses(*httpPort) {
+			slog.Info("LAN address", "url", addr)
+		}
+	} else {
+		slog.Info("server mode is off: only this computer can connect")
 	}
 
 	<-ctx.Done()
@@ -318,6 +314,7 @@ func main() {
 	// the full timeout, so we close immediately after the grace period.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+	srv.sharing.set(false) // ends streams to other devices and the mDNS notice
 	if srv.hls != nil {
 		srv.hls.Close()
 	}

@@ -753,6 +753,20 @@ func (s *SQLiteStore) SetMultiSystemTag(ctx context.Context, videoID int64, name
 
 // --- scan helpers ---
 
+func (s *SQLiteStore) ListRecentlyAdded(ctx context.Context, limit int) ([]Video, error) {
+	rows, err := s.conn.QueryContext(ctx, `
+		SELECT `+videoCols+`
+		FROM videos v
+		LEFT JOIN watch_history wh ON v.id = wh.video_id
+		ORDER BY v.id DESC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanVideos(rows)
+}
+
 // rowScanner abstracts *sql.Row and *sql.Rows so one scan body serves both.
 type rowScanner interface {
 	Scan(dest ...any) error

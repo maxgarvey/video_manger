@@ -101,6 +101,12 @@ func (s *server) lanMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// canManage reports whether lanMiddleware would let this client change the
+// library, so pages can leave out buttons that would fail.
+func (s *server) canManage(r *http.Request) bool {
+	return !s.restrictLAN || s.passwordHash != nil || isLoopback(r)
+}
+
 // rokuAllowed reports whether a password-protected server should serve this
 // request without a login: the Roku has no way to enter one.
 func (s *server) rokuAllowed(r *http.Request) bool {
@@ -113,7 +119,7 @@ func (s *server) rokuAllowed(r *http.Request) bool {
 
 // startDiscovery answers Roku broadcasts until ctx is cancelled. The Roku takes
 // the address from the reply packet, so only the port needs to be sent.
-func startDiscovery(ctx context.Context, httpPort string) {
+func startDiscovery(ctx context.Context, httpPort string, sharing func() bool) {
 	conn, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", discoveryPort))
 	if err != nil {
 		slog.Warn("Roku discovery unavailable", "err", err)
@@ -134,7 +140,7 @@ func startDiscovery(ctx context.Context, httpPort string) {
 		if err != nil {
 			continue // Windows reports unrelated ICMP errors here
 		}
-		if strings.TrimSpace(string(buf[:n])) == discoveryQuery {
+		if strings.TrimSpace(string(buf[:n])) == discoveryQuery && sharing() {
 			conn.WriteTo(reply, from) //nolint:errcheck
 		}
 	}

@@ -567,6 +567,8 @@ func (s *server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		LibraryPath    string
 		NextFromSearch bool
 		RokuEnabled    bool
+		ServerMode     bool
+		OnThisComputer bool
 	}{
 		AutoplayRandom: autoplay == "true",
 		VideoSort:      videoSort,
@@ -574,6 +576,8 @@ func (s *server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		LibraryPath:    strings.TrimSpace(libraryPath),
 		NextFromSearch: nextFromSearch == "true",
 		RokuEnabled:    rokuEnabled == "true",
+		ServerMode:     s.sharing.on(),
+		OnThisComputer: isLoopback(r),
 	})
 }
 

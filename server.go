@@ -83,7 +83,8 @@ type server struct {
 	subLocks   sync.Map     // video ID → chan struct{} (one extraction at a time)
 	lastStream atomic.Int64 // unix time of the last playback request
 
-	restrictLAN bool // other devices may watch but not manage; see access.go
+	sharing     sharing // server mode; see sharing.go
+	restrictLAN bool    // other devices may watch but not manage; see access.go
 }
 
 // seasonGroup holds videos belonging to a particular season within a show.
@@ -243,6 +244,7 @@ func (s *server) routes() http.Handler {
 
 		r.Get("/", s.handleIndex)
 		r.Get("/info", s.handleInfo)
+		r.Get("/home", s.handleHome)
 
 		// Videos
 		r.Get("/videos", s.serveVideoList)
@@ -312,6 +314,8 @@ func (s *server) routes() http.Handler {
 		// Settings
 		r.Get("/settings", s.handleGetSettings)
 		r.Post("/settings", s.handleSaveSettings)
+		r.Get("/server-mode", s.handleGetServerMode)
+		r.Post("/server-mode", s.handleSetServerMode)
 
 		// Thumbnail generation (serving is outside this group — see above)
 		r.Post("/videos/{id}/thumbnail", s.handleGenerateThumbnail)

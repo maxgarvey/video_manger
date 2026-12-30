@@ -307,6 +307,37 @@
       vertical-align: middle;
     }
 
+    /* ── Home screen and shelves ─────────────────────────────────────── */
+    #home {
+      position: absolute;
+      inset: 0;
+      overflow-y: auto;
+      padding: 1rem 1.5rem 4rem 9.5rem; /* clear of the buttons on the left */
+    }
+    .home-actions { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; }
+    .home-empty { color: var(--text-muted); font-size: 0.9rem; }
+    /* The library only offers what to carry on with, so its folders stay in view. */
+    #library .home-empty, #library .shelf:not([data-shelf="Continue watching"]) { display: none; }
+    .shelf { margin-bottom: 1.5rem; }
+    .shelf h2 { color: #aaa; }
+    .shelf-row { display: flex; gap: 0.9rem; overflow-x: auto; padding: 0.2rem 0.2rem 0.6rem; scrollbar-width: thin; scrollbar-color: #333 transparent; }
+    .card { position: relative; flex: 0 0 210px; min-width: 0; }
+    #library .card { flex-basis: 160px; }
+    .card-open { display: block; width: 100%; padding: 0; background: none; border: none; text-align: left; color: var(--text); }
+    .card-open:hover { background: none; }
+    .card-pic { display: block; position: relative; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #1c1c1c; outline: 2px solid transparent; transition: outline-color 0.1s; }
+    .card-open:hover .card-pic, .card-open:focus-visible .card-pic { outline-color: var(--accent); }
+    .card-open:focus-visible { outline: none; }
+    .card-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .card-blank { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #444; font-size: 1.4rem; }
+    .card-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.25); }
+    .card-bar span { display: block; height: 100%; background: var(--accent); }
+    .card-name { display: block; margin-top: 0.4rem; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card-detail { display: block; margin-top: 0.1rem; font-size: 0.75rem; color: var(--text-muted); }
+    .card-remove { position: absolute; top: 0.3rem; right: 0.3rem; padding: 0.15rem 0.4rem; border: none; border-radius: 4px; background: rgba(0, 0, 0, 0.75); color: #ccc; font-size: 0.75rem; opacity: 0; }
+    .card:hover .card-remove, .card-remove:focus-visible { opacity: 1; }
+    @media (max-width: 700px) { #home { padding: 6.5rem 1rem 4rem; } .card { flex-basis: 160px; } }
+
     /* ── Multi-tab player ───────────────────────────────────────────── */
     #tab-panes { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
     .tab-pane { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; }
@@ -787,7 +818,13 @@
   <!-- Full-screen player area — tab panes inserted here by JS -->
   <main id="player">
     <div id="tab-panes">
-      <p id="tab-placeholder" style="color:#444"></p>
+    </div>
+    <!-- Home screen — shown while no video is open -->
+    <div id="home">
+      <div class="home-actions">
+        <button type="button" class="chrome-btn" onclick="playRandom()">⤨ Surprise me</button>
+      </div>
+      <div class="shelves"></div>
     </div>
     <!-- Progress bars panel — visible in parallel mode when toggled -->
     <div id="parallel-progress-panel"></div>
@@ -968,6 +1005,7 @@
           onclick="msToggleMode()"
           title="Multi-select videos">☐ Select</button>
       </div>
+      <div id="lib-shelves" class="shelves"></div>
       <div id="video-list"
            hx-get="/videos"
            hx-trigger="load, every 60s, videoRenamed from:body"
@@ -1015,6 +1053,8 @@
       closeAllPanels();
       if (opening) {
         document.body.classList.add('lib-open');
+        progressBatcher.flush();
+        setTimeout(refreshShelves, 300);
         setTimeout(function() { document.getElementById('video-search').focus(); }, 50);
       }
     }
@@ -1078,9 +1118,6 @@
       pane.className = 'tab-pane';
       pane.appendChild(frag);
 
-      // Remove any stale loading placeholder on first tab
-      var placeholder = document.getElementById('tab-panes').querySelector('p');
-      if (placeholder) placeholder.remove();
       document.getElementById('tab-panes').appendChild(pane);
 
       // In parallel mode, stagger play() to avoid all videos decoding at once.
@@ -1180,7 +1217,9 @@
       if (remaining.length > 0) {
         activateTab(remaining[remaining.length - 1]);
       } else {
-        document.getElementById('tab-panes').innerHTML = '<p id="tab-placeholder" style="color:#444">Select a video from the library.</p>';
+        // Save where that video stopped before the shelves are read again.
+        setTimeout(function() { progressBatcher.flush(); }, 50);
+        setTimeout(refreshShelves, 400);
         document.getElementById('info-panel').innerHTML = '<p style="color:#555;font-size:0.82rem">Select a video to see details.</p>';
       }
       updateTabStrip();
@@ -1191,6 +1230,7 @@
     function updateTabStrip() {
       var count = videoTabOrder.length;
       document.getElementById('tab-strip').style.display = count > 1 ? 'flex' : 'none';
+      document.getElementById('home').style.display = count ? 'none' : '';
       updateParallelLayout();
     }
 
@@ -1850,17 +1890,44 @@
       }
     });
 
-    // Auto-load a random video on start; show a hint if library is empty.
-    document.getElementById('video-list').addEventListener('htmx:afterSettle', function() {
-      pickRandomVideo().then(function(d) {
-        if (d) {
-          openTab(d.id, d.title);
-        } else {
-          var p = document.getElementById('tab-placeholder');
-          if (p) p.textContent = 'Select a video from the library.';
-        }
+    // ── Shelves: continue watching, recently watched, recently added ──
+    // All fill the home screen; the library shows the first, which steps aside
+    // while the list is being searched or filtered.
+    function refreshShelves() {
+      return fetch('/home').then(function(r) { return r.ok ? r.text() : null; }).then(function(html) {
+        if (html === null) return;
+        document.querySelectorAll('.shelves').forEach(function(el) {
+          var scrolled = Array.from(el.querySelectorAll('.shelf-row')).map(function(row) { return row.scrollLeft; });
+          el.innerHTML = html;
+          el.querySelectorAll('.shelf-row').forEach(function(row, i) { row.scrollLeft = scrolled[i] || 0; });
+        });
+      }).catch(function(){});
+    }
+
+    function removeFromHistory(id) {
+      fetch('/videos/' + id + '/progress', {method: 'DELETE'}).then(function(r) {
+        if (!r.ok) return;
+        refreshShelves();
+        refreshVideoList();
+      }).catch(function(){});
+    }
+
+    function playRandom() {
+      pickRandomVideo().then(function(d) { if (d) openTab(d.id, d.title); });
+    }
+
+    document.getElementById('video-list').addEventListener('htmx:afterSettle', function(evt) {
+      if (!evt.target || evt.target.id !== 'video-list') return;
+      var filtered = ['video-search', 'active-tag', 'active-rating', 'active-type'].some(function(id) {
+        return document.getElementById(id).value;
       });
-    }, {once: true});
+      document.getElementById('lib-shelves').style.display = filtered ? 'none' : '';
+      refreshShelves();
+    });
+
+    {{if .AutoplayRandom}}
+    document.getElementById('video-list').addEventListener('htmx:afterSettle', playRandom, {once: true});
+    {{end}}
 
     // ── Drag-to-move: video rows → directory targets ─────────────────
     (function () {
@@ -2172,9 +2239,7 @@
       } else if (e.key === 's' || e.key === 'S') {
         toggleCfg();
       } else if (e.key === 'ArrowRight') {
-        pickRandomVideo().then(function(d) {
-          if (d) openTab(d.id, d.title);
-        });
+        playRandom();
       } else if (e.key === 'Escape') {
         closeAllPanels();
         hideKbHelp();

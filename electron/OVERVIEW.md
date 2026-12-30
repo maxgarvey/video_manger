@@ -22,7 +22,7 @@ The Go server is a headless process — users normally start it from a terminal 
 
 ### Windows
 
-The app lives in the tray: closing the window leaves the server running. On first launch it asks for a movie folder and registers itself to start at sign-in with `--hidden`. "Keep this PC awake" (default on) uses `powerSaveBlocker`. Preferences are in `<userData>/desktop.json`.
+The app lives in the tray: closing the window leaves the server running. On first launch it asks for a movie folder and registers itself to start at sign-in with `--hidden`. "Server mode" (default on) is stored by the Go server (`sharing.go`): off, it drops every connection that is not from this computer. "Keep this PC awake" (default on) uses `powerSaveBlocker`, and only applies while server mode is on. Preferences are in `<userData>/desktop.json`.
 
 `updater.js` updates the app from this repo's GitHub Releases. The page's settings have a button for it, through `preload.js`; that bridge exists only in the packaged Windows app and answers only our own page. To publish one, bump `version` in `package.json`, commit, and push a matching tag (`git tag v1.3.0 && git push origin v1.3.0`): `windows.yml` builds, tests and releases it, and installed copies pick it up within a day. The build is not code-signed, so an update is only checked against the SHA-512 in the release itself: anyone who can publish releases here can update every installed copy. Its log is `<userData>/updater.log`.
 

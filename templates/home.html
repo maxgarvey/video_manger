@@ -1,0 +1,27 @@
+{{$canManage := .CanManage}}
+{{range .Shelves}}
+<section class="shelf" data-shelf="{{.Name}}">
+  <h2>{{.Name}}</h2>
+  <div class="shelf-row">
+    {{range .Cards}}
+    <div class="card">
+      <button type="button" class="card-open" data-id="{{.ID}}" data-title="{{.Title}}" title="{{.Location}}"
+        onclick="openTab(Number(this.dataset.id), this.dataset.title)">
+        <span class="card-pic">
+          {{if .HasThumb}}<img src="/videos/{{.ID}}/thumbnail" alt="" loading="lazy">{{else}}<span class="card-blank">▶</span>{{end}}
+          {{if .Percent}}<span class="card-bar"><span style="width:{{.Percent}}%"></span></span>{{end}}
+        </span>
+        <span class="card-name">{{.Name}}</span>
+        {{if .Detail}}<span class="card-detail">{{.Detail}}</span>{{end}}
+      </button>
+      {{if and .InHistory $canManage}}
+      <button type="button" class="card-remove" data-id="{{.ID}}" onclick="removeFromHistory(this.dataset.id)"
+        title="Remove from history (marks it unwatched)" aria-label="Remove {{.Name}} from history">✕</button>
+      {{end}}
+    </div>
+    {{end}}
+  </div>
+</section>
+{{else}}
+<p class="home-empty">Nothing here yet. Open the library and add a folder of videos to get started.</p>
+{{end}}
