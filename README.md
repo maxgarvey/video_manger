@@ -114,6 +114,8 @@ video_manger/
 ├── handlers_metadata.go    file metadata, video fields, tags list, TMDB lookup, settings
 ├── handlers_roku.go        cast-to-Roku queue (web UI → Roku)
 ├── roku_update.go          installs the built-in channel on the Roku
+├── thumbnails.go           thumbnails, kept beside the database
+├── duplicates.go           finds copies of the same video
 ├── library.go              directory sync, show/type inference, sidecar JSON
 ├── tls.go                  self-signed cert generation (HTTPS/HTTP2)
 ├── store/
@@ -123,7 +125,7 @@ video_manger/
 ├── metadata/               ffprobe read + ffmpeg write helpers
 ├── transcode/              ffmpeg conversion, trim, delogo, thumbnail generation
 ├── templates/              HTMX-powered HTML partials (embedded in binary)
-├── static/                 embedded static assets (context-menu JS)
+├── static/                 the main page's scripts and styles (embedded in binary)
 ├── electron/               desktop app wrapper (spawns the Go server)
 ├── cmd/populate/           one-off TVMaze bulk-metadata CLI
 └── roku/                   BrightScript Roku channel

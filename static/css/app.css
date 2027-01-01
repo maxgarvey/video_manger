@@ -1,0 +1,850 @@
+/* app.css — styles of the main page, including the players opened in its tabs. */
+
+:root {
+  --bg: #000;          /* page background */
+  --input-bg: #222;    /* dark input / select background */
+  --surface: #2a2a2a;  /* panel surface + default button bg */
+  --border: #2a2a2a;   /* dividers and panel borders */
+  --border-btn: #3a3a3a;   /* button border */
+  --border-input: #444;    /* input border */
+  --text: #eee;        /* primary text */
+  --text-muted: #888;  /* secondary / muted text */
+  --text-dim: #555;    /* very faint / placeholder text */
+  --accent: #4a9a4a;   /* green accent */
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Player fills available height above the info panel */
+#player {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  z-index: 10;
+}
+
+/* ── Overlay chrome ─────────────────────────────────────────────────
+   Chrome elements (toggle buttons) are invisible at rest and fade in
+   on body hover or while a panel is open.                           */
+.chrome {
+  position: fixed;
+  z-index: 90;
+  opacity: 0.3;
+  pointer-events: auto;
+  transition: opacity 0.2s;
+}
+body:hover .chrome,
+body.lib-open .chrome,
+body.cfg-open .chrome,
+body.info-open .chrome {
+  opacity: 1;
+}
+.chrome-btn {
+  background: #1c1c1c;
+  border: 1px solid #404040;
+  color: #ccc;
+  padding: 0.4rem 0.8rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-family: inherit;
+  transition: background 0.08s, border-color 0.08s;
+}
+.chrome-btn:hover { background: #2e2e2e; border-color: #555; }
+.chrome-btn:active { background: #111; transform: translateY(1px); }
+
+/* Library button — top left */
+#lib-btn { top: 1rem; left: 1rem; }
+
+/* Settings button — left side, just below library button */
+#cfg-btn { top: 3.5rem; left: 1rem; transition: opacity 0.2s; }
+
+/* Info button — bottom right */
+#info-btn { bottom: 1rem; right: 1rem; }
+
+/* ── Config panel — slides in from the left ──────────────────────── */
+#config-panel {
+  position: fixed;
+  z-index: 200;
+  top: 0; left: 0; bottom: 0;
+  width: 260px;
+  background: rgba(18, 18, 18, 0.96);
+  backdrop-filter: blur(10px);
+  border-right: 1px solid #2a2a2a;
+  overflow-y: auto;
+  padding: 1rem;
+  transform: translateX(-100%);
+  transition: transform 0.22s ease;
+}
+body.cfg-open #config-panel { transform: translateX(0); }
+
+/* ── Library full-pane overlay ──────────────────────────────────── */
+#library {
+  position: fixed;
+  z-index: 200;
+  inset: 0;
+  background: rgba(8, 8, 8, 0.80);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+body.lib-open #library { opacity: 1; pointer-events: auto; }
+
+/* Library header bar */
+#lib-header {
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  background: rgba(18, 18, 18, 0.85);
+}
+
+/* Filter bar under the header */
+#lib-filters {
+  padding: 0.35rem 0.75rem;
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  background: rgba(18, 18, 18, 0.72);
+}
+
+/* Add-content collapsible panel */
+#add-content-panel {
+  display: none;
+  padding: 0.75rem;
+  gap: 1rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  background: rgba(18, 18, 18, 0.72);
+  flex-wrap: wrap;
+  position: relative;
+}
+body.add-content-open #add-content-panel { display: flex; }
+body.add-content-open #add-content-btn { background: #2a3a2a; border-color: #4a7a4a; color: #8f8; }
+
+/* Full-width video list area */
+#lib-video-area {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem;
+  min-height: 0;
+}
+
+/* ── Info panel — always-visible strip below the player ──────────── */
+#info-panel {
+  background: rgba(20, 20, 20, 0.96);
+  border-top: 1px solid var(--border);
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  flex-shrink: 0;
+  height: min(300px, 38vh);
+  overflow-y: auto;
+  transition: height 0.2s ease;
+}
+body.info-collapsed #info-panel { height: 0; padding: 0; overflow: hidden; }
+
+/* ── Library widget styles ──────────────────────────────────────── */
+section h2 {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #666;
+  margin-bottom: 0.6rem;
+}
+input[type=text] {
+  background: var(--input-bg);
+  border: 1px solid var(--border-input);
+  color: var(--text);
+  padding: 0.4rem 0.6rem;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  width: 100%;
+}
+/* Utility class: dark-theme input look for password/select/textarea */
+.input-dark {
+  background: var(--input-bg);
+  border: 1px solid var(--border-input);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+}
+/* Uppercase section/category label used throughout the UI */
+.section-label {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #555;
+  user-select: none;
+}
+/* Full-screen modal overlay and its inner box */
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: rgba(0, 0, 0, 0.75);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.modal-box {
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 1.5rem;
+  max-width: 500px;
+  width: 90%;
+  max-height: 90vh;
+  overflow-y: auto;
+  position: relative;
+}
+.modal-close {
+  position: absolute;
+  top: 0.5rem; right: 0.5rem;
+  background: none;
+  border: none;
+  color: #888;
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 0.2rem;
+  border-radius: 50%;
+  width: 2rem; height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Drag-to-move: video rows show grab cursor; directory drop targets highlight */
+li[data-video-id] { cursor: grab; }
+li[data-video-id].dragging { opacity: 0.4; }
+li[data-dir-id].dir-drag-over > div:first-child {
+  outline: 2px dashed #4a9a4a;
+  border-radius: 4px;
+  background: #0d1f0d;
+}
+
+/* Video type badge in list rows — set background inline via typeColor */
+.video-type-badge {
+  flex-shrink: 0;
+  color: #fff;
+  font-size: 0.6rem;
+  padding: 0.08rem 0.3rem;
+  border-radius: 3px;
+  letter-spacing: 0.03em;
+}
+button, .btn {
+  background: #252525;
+  border: 1px solid #444;
+  color: #ccc;
+  padding: 0.35rem 0.7rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-family: inherit;
+  transition: background 0.08s, border-color 0.08s;
+}
+button:hover, .btn:hover { background: #333; border-color: #555; }
+button:active, .btn:active { background: #1a1a1a; border-color: #444; transform: translateY(1px); }
+.btn-sm { padding: 0.25rem 0.5rem; font-size: 0.78rem; }
+.btn-danger { background: #2a1515; border-color: #6a2a2a; color: #f08080; }
+.btn-danger:hover { background: #351818; border-color: #7a3535; }
+.btn-danger:active { background: #1e0f0f; }
+.btn-success { background: #1a3a1a; border-color: #4a7a4a; color: #8f8; }
+.btn-success:hover { background: #1e4a1e; border-color: #5a8a5a; }
+.btn-success:active { background: #142814; }
+.btn-ghost { background: transparent; border-color: #3a3a3a; color: #666; }
+.btn-ghost:hover { background: #1e1e1e; border-color: #484848; color: #888; }
+.btn-ghost:active { background: #161616; }
+.btn-active-filter { background: #2a3a2a; border-color: #4a7a4a; color: #8f8; }
+.btn-icon { background: transparent; border: none; color: #555; padding: 0.2rem 0.35rem; line-height: 1; transition: color 0.08s; }
+.btn-icon:hover { color: #999; }
+.btn-icon:active { color: #bbb; transform: scale(0.88); }
+.tag-filter-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+
+/* ── htmx loading states ────────────────────────────────────────── */
+.htmx-indicator { opacity: 0; transition: opacity 0.2s ease; }
+.htmx-indicator.htmx-request,
+.htmx-request .htmx-indicator { opacity: 1; }
+button.htmx-request { opacity: 0.55; cursor: wait; }
+#video-list { transition: opacity 0.15s ease; }
+#video-list.htmx-request { opacity: 0.45; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner {
+  display: inline-block;
+  width: 0.65rem; height: 0.65rem;
+  border: 2px solid var(--border-input); border-top-color: var(--text-muted);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  vertical-align: middle;
+}
+
+/* ── Home screen and shelves ─────────────────────────────────────── */
+#home {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 1rem 1.5rem 4rem 9.5rem; /* clear of the buttons on the left */
+}
+.home-actions { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; }
+.home-empty { color: var(--text-muted); font-size: 0.9rem; }
+/* The library only offers what to carry on with, so its folders stay in view. */
+#library .home-empty, #library .shelf:not([data-shelf="Continue watching"]) { display: none; }
+.shelf { margin-bottom: 1.5rem; }
+.shelf h2 { color: #aaa; }
+.shelf-row { display: flex; gap: 0.9rem; overflow-x: auto; padding: 0.2rem 0.2rem 0.6rem; scrollbar-width: thin; scrollbar-color: #333 transparent; }
+.card { position: relative; flex: 0 0 210px; min-width: 0; }
+#library .card { flex-basis: 160px; }
+.card-open { display: block; width: 100%; padding: 0; background: none; border: none; text-align: left; color: var(--text); }
+.card-open:hover { background: none; }
+.card-pic { display: block; position: relative; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #1c1c1c; outline: 2px solid transparent; transition: outline-color 0.1s; }
+.card-open:hover .card-pic, .card-open:focus-visible .card-pic { outline-color: var(--accent); }
+.card-open:focus-visible { outline: none; }
+.card-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card-blank { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #444; font-size: 1.4rem; }
+.card-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.25); }
+.card-bar span { display: block; height: 100%; background: var(--accent); }
+.card-name { display: block; margin-top: 0.4rem; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-detail { display: block; margin-top: 0.1rem; font-size: 0.75rem; color: var(--text-muted); }
+.card-remove { position: absolute; top: 0.3rem; right: 0.3rem; padding: 0.15rem 0.4rem; border: none; border-radius: 4px; background: rgba(0, 0, 0, 0.75); color: #ccc; font-size: 0.75rem; opacity: 0; }
+.card:hover .card-remove, .card-remove:focus-visible { opacity: 1; }
+@media (max-width: 700px) { #home { padding: 6.5rem 1rem 4rem; } .card { flex-basis: 160px; } }
+
+/* ── Multi-tab player ───────────────────────────────────────────── */
+#tab-panes { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.tab-pane { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; }
+.tab-pane.active { display: flex; }
+#tab-strip {
+  position: fixed;
+  top: 0; left: 50%; transform: translateX(-50%);
+  z-index: 95;
+  display: none;
+  gap: 0.2rem;
+  padding: 0.3rem 0.5rem;
+  background: #111;
+  border: 1px solid #2a2a2a;
+  border-top: none;
+  border-radius: 0 0 8px 8px;
+  max-width: 70vw;
+  overflow-x: auto;
+  align-items: center;
+  opacity: 0.15;
+  transition: opacity 0.25s ease;
+}
+#tab-strip:hover { opacity: 1; }
+.tab-btn {
+  background: #222;
+  border: 1px solid #333;
+  color: #888;
+  padding: 0.18rem 0.4rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  display: flex; align-items: center; gap: 0.25rem;
+  flex-shrink: 0; user-select: none;
+}
+.tab-btn.active { background: #363636; color: #ddd; border-color: #555; }
+.tab-label { overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
+.tab-close { background: #444; border: 1px solid #555; border-radius: 3px; color: #bbb; cursor: pointer; font-size: 0.68rem; padding: 0.08rem 0.28rem; line-height: 1; flex-shrink: 0; }
+.tab-close:hover { background: #7a2222; border-color: #a04040; color: #fff; }
+
+/* ── Parallel play mode ─────────────────────────────────────────── */
+/* Mode toggle button in the tab strip */
+#parallel-mode-btn {
+  background: #1c1c1c;
+  border: 1px solid #333;
+  color: #666;
+  padding: 0.18rem 0.45rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+  margin-right: 0.2rem;
+}
+#parallel-mode-btn:hover { background: #252525; border-color: #484848; color: #999; }
+#parallel-mode-btn.active { background: #1a2e1a; border-color: #3a6a3a; color: #6f6; }
+/* In parallel mode: tab-panes becomes a grid, all panes stay visible */
+body.parallel-mode #tab-panes {
+  display: grid;
+  align-items: stretch;   /* override the base align-items:center */
+  justify-items: stretch; /* override the base justify-content:center */
+}
+body.parallel-mode .tab-pane {
+  display: flex !important;
+  position: relative;
+  inset: unset;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+/* Green outline on the focused pane */
+body.parallel-mode .tab-pane.active {
+  outline: 2px solid #3a8a3a;
+  outline-offset: -2px;
+}
+/* Hide trim, color, and delete controls in parallel mode */
+body.parallel-mode [id^="trim-btn-"],
+body.parallel-mode [id^="color-btn-"],
+body.parallel-mode [id^="trim-strip-"],
+body.parallel-mode .single-only { display: none !important; }
+/* Per-pane close button — top-right, fades in on pane hover */
+.pclose-btn {
+  display: none;
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  z-index: 61;
+  opacity: 0;
+  transition: opacity 0.15s;
+  background: rgba(30,30,30,0.85);
+  border: 1px solid #444;
+  color: #aaa;
+  font-size: 0.72rem;
+  line-height: 1;
+  padding: 0.2rem 0.38rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.pclose-btn:hover { background: rgba(60,60,60,0.95); border-color: #666; color: #fff; }
+body.parallel-mode .tab-pane .pclose-btn { display: block; }
+body.parallel-mode .tab-pane:hover .pclose-btn { opacity: 1; }
+/* Per-pane single-view focus button — top-right, left of close button */
+.pfocus-btn {
+  display: none;
+  position: absolute;
+  top: 0.45rem;
+  right: 2.6rem;
+  z-index: 61;
+  opacity: 0;
+  transition: opacity 0.15s;
+  background: rgba(30,30,30,0.85);
+  border: 1px solid #444;
+  color: #aaa;
+  font-size: 0.72rem;
+  line-height: 1;
+  padding: 0.2rem 0.38rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.pfocus-btn:hover { background: rgba(20,40,20,0.95); border-color: #3a6a3a; color: #6f6; }
+body.parallel-mode .tab-pane .pfocus-btn { display: block; }
+body.parallel-mode .tab-pane:hover .pfocus-btn { opacity: 1; }
+/* Cast button — only visible when the Roku is on */
+body.roku-live .roku-cast-btn { display: inline-flex !important; }
+/* In parallel mode the action bar wraps; hide the flex spacer so buttons
+   pack left and don't end up alone on a wrapped line. */
+body.parallel-mode .action-bar .action-spacer { display: none; }
+/* Per-pane delete overlay — bottom-right, fades in on pane hover */
+.pdel-wrap {
+  display: none;
+  position: absolute;
+  bottom: 0.55rem;
+  right: 0.55rem;
+  z-index: 60;
+}
+body.parallel-mode .tab-pane .pdel-wrap { display: block; }
+.pdel-btn {
+  opacity: 0;
+  transition: opacity 0.15s;
+  background: rgba(60,15,15,0.88);
+  border: 1px solid #7a2a2a;
+  color: #f08080;
+  font-size: 0.7rem;
+  padding: 0.22rem 0.5rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.pdel-btn:hover { background: rgba(100,20,20,0.95); border-color: #a04040; color: #fff; }
+body.parallel-mode .tab-pane:hover .pdel-btn { opacity: 1; }
+.pdel-confirm {
+  display: none;
+  flex-direction: column;
+  gap: 0.3rem;
+  position: absolute;
+  bottom: calc(100% + 0.35rem);
+  right: 0;
+  background: rgba(18,8,8,0.97);
+  border: 1px solid #5a2a2a;
+  border-radius: 5px;
+  padding: 0.5rem 0.6rem;
+  min-width: 180px;
+  max-width: min(260px, 90vw);
+  width: max-content;
+}
+.pdel-confirm-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdel-confirm.open { display: flex; }
+.pdel-confirm-label { font-size: 0.75rem; color: #bbb; margin-bottom: 0.1rem; }
+.pdel-confirm-btns { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+/* Compact per-video info cards shown in parallel mode */
+.pi-card {
+  background: #161616;
+  border: 1px solid #2a2a2a;
+  border-radius: 4px;
+  padding: 0.35rem 0.55rem;
+  min-width: 140px;
+  max-width: 210px;
+  flex: 1;
+  cursor: pointer;
+  transition: border-color 0.1s;
+  overflow: hidden;
+}
+.pi-card:hover { border-color: #444; }
+.pi-card.pi-active { border-color: #3a7a3a; }
+.pi-card.pi-open { border-color: #484848; max-width: 280px; }
+.pi-card.pi-active.pi-open { border-color: #3a7a3a; }
+.pi-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.3rem; }
+.pi-chevron { font-size: 0.6rem; color: #444; flex-shrink: 0; margin-top: 0.15rem; transition: transform 0.15s; }
+.pi-card.pi-open .pi-chevron { transform: rotate(180deg); color: #666; }
+.pi-title { font-size: 0.8rem; color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-card.pi-open .pi-title { white-space: normal; overflow: visible; }
+.pi-ep { font-size: 0.68rem; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 0.1rem; }
+.pi-meta { font-size: 0.65rem; color: #444; margin-top: 0.12rem; }
+.pi-expand { display: none; margin-top: 0.45rem; padding-top: 0.4rem; border-top: 1px solid #222; }
+.pi-card.pi-open .pi-expand { display: block; }
+.pi-field { font-size: 0.68rem; color: #555; margin-top: 0.18rem; }
+.pi-field b { color: #777; font-weight: normal; }
+.pi-actions { display: flex; gap: 0.3rem; flex-wrap: wrap; margin-top: 0.5rem; }
+.pi-del-confirm { display: none; margin-top: 0.4rem; padding: 0.35rem 0.4rem; background: #150e0e; border: 1px solid #5a2a2a; border-radius: 3px; }
+.pi-del-confirm.open { display: block; }
+.pi-del-confirm-btns { display: flex; gap: 0.3rem; flex-wrap: wrap; margin-top: 0.3rem; }
+.pi-move-row { display: none; margin-top: 0.35rem; }
+.pi-move-row.open { display: block; }
+.pi-move-err { display: none; font-size: 0.68rem; color: #f87; margin-top: 0.2rem; }
+/* Moving spinner overlay — covers the whole tab pane during a file move */
+.pi-moving-overlay {
+  position: absolute; inset: 0;
+  background: rgba(0,0,0,0.72);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 0.6rem; z-index: 30;
+  color: #bbb; font-size: 0.82rem;
+  pointer-events: all;
+}
+.pi-moving-spinner {
+  width: 36px; height: 36px;
+  border: 3px solid #333; border-top-color: #aaa;
+  border-radius: 50%;
+  animation: pi-spin 0.75s linear infinite;
+}
+@keyframes pi-spin { to { transform: rotate(360deg); } }
+
+/* ── Parallel progress panel ────────────────────────────────────── */
+#progress-panel-btn {
+  background: #1c1c1c;
+  border: 1px solid #333;
+  color: #666;
+  padding: 0.18rem 0.45rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+}
+#progress-panel-btn:hover { background: #252525; border-color: #484848; color: #999; }
+#progress-panel-btn.active { background: #1a2e1a; border-color: #3a6a3a; color: #6f6; }
+#parallel-progress-panel {
+  display: none;
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  z-index: 80;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.55rem 0.75rem;
+  background: rgba(8,8,8,0.90);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid #2a2a2a;
+  max-height: 35%;
+  overflow-y: auto;
+}
+body.progress-panel-open.parallel-mode #parallel-progress-panel { display: flex; }
+.pp-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  min-height: 1.2rem;
+}
+.pp-title {
+  color: #aaa;
+  flex-shrink: 0;
+  width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pp-bar {
+  flex: 1;
+  height: 5px;
+  background: #2a2a2a;
+  border-radius: 3px;
+  overflow: hidden;
+  cursor: pointer;
+  position: relative;
+}
+.pp-bar:hover { height: 7px; }
+.pp-fill {
+  height: 100%;
+  background: #4a9a4a;
+  border-radius: 3px;
+  pointer-events: none;
+}
+.pp-time {
+  color: #555;
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  width: 86px;
+  text-align: right;
+}
+
+/* ── Player hover overlay ──────────────────────────────────────── */
+#player-overlay {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  padding: 0 1.2rem 3.6rem 1.2rem;
+  background: linear-gradient(transparent 0%, rgba(0,0,0,0.45) 100%);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+.tab-pane.overlay-show #player-overlay { opacity: 1; }
+#player-overlay-top {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  background: linear-gradient(rgba(0,0,0,0.55), transparent);
+  padding: 0.75rem 1rem 2rem;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+.tab-pane.overlay-show #player-overlay-top { opacity: 1; }
+
+/* ── MTV-style lower-third card ─────────────────────────────────── */
+.mtv-card {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 520px;
+  min-width: 0;
+  gap: 0;
+  border-top: 4px solid #f7c800;
+  background: rgba(0,0,0,0.88);
+  padding: 0.45rem 0.9rem 0.55rem 0.75rem;
+}
+.mtv-show {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #fff;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mtv-title {
+  font-size: 0.85rem;
+  font-style: italic;
+  color: #f7c800;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mtv-ep {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #ccc;
+  line-height: 1.3;
+}
+.mtv-meta {
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #888;
+  line-height: 1.3;
+}
+.mtv-meta span + span::before { content: " · "; color: #555; }
+.mtv-bug {
+  position: absolute;
+  bottom: 3.8rem;
+  right: 1.2rem;
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.25);
+  font-family: monospace;
+}
+
+/* ── Details / summary disclosure ──────────────────────────────── */
+details > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  color: #666;
+}
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before {
+  content: '▶';
+  display: inline-block;
+  font-size: 0.55em;
+  margin-right: 0.35em;
+  transition: transform 0.15s ease;
+  opacity: 0.6;
+  vertical-align: middle;
+}
+details[open] > summary::before { transform: rotate(90deg); opacity: 1; }
+details[open] > summary { color: #999; }
+
+/* ── Single-view overlay buttons ────────────────────────────────── */
+.single-overlay-btns {
+  display: flex;
+  position: absolute;
+  top: 0;
+  right: 1.2rem;
+  transform: translateY(calc(-100% - 0.3rem));
+  z-index: 61;
+  gap: 0.3rem;
+  pointer-events: none;   /* hidden until overlay is shown */
+}
+body:not(.parallel-mode) .tab-pane.overlay-show .single-overlay-btns { pointer-events: auto; }
+body.parallel-mode .single-overlay-btns { display: none; }
+.single-overlay-btn {
+  background: rgba(30,30,30,0.85);
+  border: 1px solid #444;
+  color: #aaa;
+  font-size: 0.72rem;
+  line-height: 1;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.single-overlay-btn:hover { background: rgba(60,60,60,0.95); border-color: #666; color: #fff; }
+.single-overlay-btn-danger { background: rgba(42,21,21,0.88); border-color: #6a2a2a; color: #f08080; }
+.single-overlay-btn-danger:hover { background: rgba(80,20,20,0.95); border-color: #a04040; color: #fff; }
+/* Hide action-bar items replaced by the overlay in single view */
+body:not(.parallel-mode) .single-hide { display: none !important; }
+/* Hide the chrome info button in single view — overlay ⓘ is used instead */
+body:not(.parallel-mode) #info-btn { display: none; }
+
+/* ── Multi-select mode ───────────────────────────────────────────── */
+.vid-select-cb { display: none !important; }
+body.multi-select-mode .vid-select-cb { display: inline-flex !important; }
+body.multi-select-mode #video-list li { cursor: pointer; }
+body.multi-select-mode #video-list li.lib-selected { outline: 2px solid #4a9a4a; outline-offset: -1px; border-radius: 3px; }
+#ms-toolbar {
+  display: none;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.75rem;
+  background: rgba(20,40,20,0.95);
+  border-top: 1px solid #3a6a3a;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+body.multi-select-mode #ms-toolbar { display: flex; }
+#ms-select-btn.active { background: #1a2e1a; border-color: #3a6a3a; color: #6f6; }
+
+/* ── Folder background images (show groups) ─────────────────────── */
+#video-list details.group-has-bg > summary {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  border-radius: 3px;
+  position: relative;
+  overflow: hidden;
+}
+#video-list details.group-has-bg > summary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.62);
+  pointer-events: none;
+}
+#video-list details.group-has-bg > summary > * { position: relative; z-index: 1; }
+
+/* Floating colour and audio controls in the player */
+.float-widget {
+  position: fixed;
+  background: #1c1c1c;
+  border: 1px solid #383838;
+  border-radius: 7px;
+  box-shadow: 0 10px 36px rgba(0,0,0,0.7);
+  z-index: 900;
+  overflow: hidden;
+}
+.float-widget-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.28rem 0.5rem 0.28rem 0.7rem;
+  background: #272727;
+  border-bottom: 1px solid #383838;
+  cursor: move;
+  font-size: 0.72rem;
+  color: #999;
+  user-select: none;
+}
+.float-widget-close {
+  background: none;
+  border: none;
+  color: #666;
+  cursor: pointer;
+  font-size: 0.75rem;
+  padding: 0 0.2rem;
+  line-height: 1;
+}
+.float-widget-close:hover { color: #ddd; }
+.float-widget-body {
+  padding: 0.55rem 0.7rem;
+}
+.cc-slider { accent-color:#2563eb; width:80px; vertical-align:middle; cursor:pointer; }
+.cc-val { color:#ccc; font-family:monospace; font-size:0.72rem; min-width:2.5rem; display:inline-block; text-align:right; }
+.preset-chip { background:#2a2a2a; border:1px solid #444; color:#aaa; font-size:0.68rem; padding:0.15rem 0.45rem; border-radius:20px; cursor:pointer; white-space:nowrap; }
+.preset-chip:hover { background:#383838; border-color:#666; color:#eee; }
+.preset-chip-saved { display:inline-flex; align-items:center; gap:0; background:#1e2a1e; border:1px solid #3a5a3a; border-radius:20px; overflow:hidden; white-space:nowrap; }
+.preset-chip-label { background:none; border:none; color:#8ec98e; font-size:0.68rem; padding:0.15rem 0.35rem 0.15rem 0.45rem; cursor:pointer; }
+.preset-chip-label:hover { color:#fff; }
+.preset-chip-del { background:none; border:none; border-left:1px solid #3a5a3a; color:#5a7a5a; font-size:0.68rem; padding:0.15rem 0.4rem; cursor:pointer; line-height:1; }
+.preset-chip-del:hover { color:#f88; background:#3a1e1e; }
+
+/* Context menu */
+.ctx-item { display:block; width:100%; background:none; border:none; color:#ccc; font-size:0.8rem; padding:0.4rem 0.8rem; cursor:pointer; text-align:left; white-space:nowrap; }
+.ctx-item:hover { background:#2a3a4a; color:#fff; }
+.ctx-danger { color:#e88; }
+.ctx-danger:hover { background:#3a1e1e; color:#faa; }

@@ -68,7 +68,11 @@ func TestHome(t *testing.T) {
 
 func TestAutoplayOnlyWhenChosen(t *testing.T) {
 	srv := newTestServer(t)
-	const start = "'htmx:afterSettle', playRandom"
+	const start = `data-autoplay-random="true"`
+	script, _ := staticFS.ReadFile("static/js/app.js")
+	if !strings.Contains(string(script), "if (document.body.dataset.autoplayRandom) {") {
+		t.Error("the page's script doesn't read the setting")
+	}
 	if strings.Contains(do(srv, "GET", "/", fromPC, nil).Body.String(), start) {
 		t.Error("a new library should open on the home screen")
 	}
