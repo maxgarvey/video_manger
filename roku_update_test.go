@@ -78,6 +78,8 @@ type fakeRoku struct {
 	serial    string
 	page      string
 	installed []byte
+	launched  string // query of the last launch
+	refuse    int    // status to answer launches with
 }
 
 func (f *fakeRoku) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +87,14 @@ func (f *fakeRoku) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	if r.URL.Path == "/query/device-info" {
 		fmt.Fprintf(w, "<?xml version=\"1.0\" encoding=\"UTF-8\" ?><device-info><serial-number>%s</serial-number></device-info>", f.serial)
+		return
+	}
+	if r.URL.Path == "/launch/dev" && r.Method == http.MethodPost {
+		if f.refuse != 0 {
+			w.WriteHeader(f.refuse)
+			return
+		}
+		f.launched = r.URL.Query().Get("server")
 		return
 	}
 	const challenge = `Digest qop="auth", realm="rokudev", nonce="1798651528"`

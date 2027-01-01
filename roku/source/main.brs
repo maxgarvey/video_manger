@@ -5,8 +5,8 @@
 ' run the standard message-pump loop until the user exits.
 
 Sub Main(args As Dynamic)
-    ' args is an AA that may contain deeplink info (contentId, mediaType).
-    ' We ignore it for now but could extend later for deep-linking.
+    ' args is an AA of launch parameters. When the PC opens the channel to cast a
+    ' video, "server" is its address (see launchOnRoku in handlers_roku.go).
 
     screen = CreateObject("roSGScreen")
     If screen = Invalid
@@ -23,6 +23,7 @@ Sub Main(args As Dynamic)
     screen.Show()
     ' Must come after Show(): observing fails before the scene is on screen.
     scene.ObserveField("exitChannel", port)
+    If Type(args) = "roAssociativeArray" And args.server <> Invalid Then scene.castServer = args.server
 
     ' Standard Roku message loop.  We only need to watch for the screen being
     ' closed (e.g. the user presses Home); all navigation is handled inside the

@@ -81,6 +81,53 @@ func TestBrowse(t *testing.T) {
 	}
 }
 
+func TestBrowse_Order(t *testing.T) {
+	srv := newTestServer(t)
+	srv.restrictLAN = true
+	addTree(t, srv, "Movies", "B.mp4", "Old/a.mkv", "Old/b.mkv")
+	ctx := context.Background()
+	all, _ := srv.store.ListVideos(ctx)
+	root, dir := all[0].RootPath, all[0].DirectoryID
+	for _, f := range []string{"New/c.mkv", "New/d.mkv", "Z.mp4", "A.mp4"} { // added later, in this order
+		p := filepath.Join(root, filepath.FromSlash(f))
+		os.MkdirAll(filepath.Dir(p), 0o755) //nolint:errcheck
+		if _, err := srv.store.UpsertVideo(ctx, dir, filepath.Dir(p), filepath.Base(p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(order, want string) {
+		t.Helper()
+		l := browse(t, srv, url.Values{"order": {order}})
+		got := l.Order + ":"
+		for _, f := range l.Folders {
+			got += " " + f.Name + "/"
+		}
+		for _, v := range l.Videos {
+			got += " " + v.Title
+		}
+		if got != want {
+			t.Errorf("order %q: got %q, want %q", order, got, want)
+		}
+	}
+	check("", "title: New/ Old/ A.mp4 B.mp4 Z.mp4")
+	check("added", "added: New/ Old/ A.mp4 Z.mp4 B.mp4")
+	check("bogus", "title: New/ Old/ A.mp4 B.mp4 Z.mp4")
+
+	// Finished videos go, part-watched ones stay, and a folder with one video
+	// left gives way to it.
+	all, _ = srv.store.ListVideos(ctx)
+	for _, v := range all {
+		switch v.Filename {
+		case "Z.mp4", "a.mkv":
+			srv.store.MarkWatched(ctx, v.ID) //nolint:errcheck
+		case "A.mp4":
+			srv.store.UpdateVideoDuration(ctx, v.ID, 6000) //nolint:errcheck
+			srv.store.RecordWatch(ctx, v.ID, 3000)         //nolint:errcheck
+		}
+	}
+	check("unwatched", "unwatched: New/ A.mp4 B.mp4 b.mkv")
+}
+
 func TestSearch_IgnoresPunctuation(t *testing.T) {
 	srv := newTestServer(t)
 	addTree(t, srv, "Movies", "The.Dark.Knight.2008.mkv", "Spider-Man_2.avi", "Schindler's List.mp4", "Trilogy/Part One.mkv")

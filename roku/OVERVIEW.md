@@ -50,11 +50,12 @@ MainScene (owns m.stack — array of pushed component nodes)
 ### Data Flow: Cast (Web UI → Roku)
 
 1. User clicks "Cast" on the web UI → `POST /roku/cast/{id}` (Go server)
+   - If the channel hasn't polled lately, the server opens it with `POST :8060/launch/dev?server=<its address>`, after checking that the Roku's serial number is the known one. `main.brs` passes the address to `MainScene`, which connects there.
 2. Roku channel polls `GET /roku/poll` every 2 seconds
 3. On first poll with a pending video, server returns video JSON and clears the queue
 4. Channel immediately loads the video in the player without navigating menus
 
-The web UI shows a "Roku connected" indicator by polling `GET /roku/connected`, which returns 200 if the Roku has polled within the last 6 seconds.
+The web UI shows the Cast button by polling `GET /roku/connected`, which returns 200 if the Roku has polled within the last 6 seconds or, checked every 30 seconds, is on.
 
 ## Source Files
 

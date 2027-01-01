@@ -116,6 +116,23 @@ Sub replacePlayer(video As Object, unattended As Integer)
     })
 End Sub
 
+' Connects to the server that opened the channel, which then hands over the
+' video when polled. It is saved like any other once it has answered.
+Sub onCastServer()
+    url = m.top.castServer
+    If Left(url, 7) <> "http://" Then Return
+    ' Even at the saved address, it may be a different library now.
+    m.serverURL  = url
+    m.serverMACs = ""
+    m.serverID   = ""
+    While m.stack.Count() > 0
+        old = m.stack.Pop()
+        If old.HasField("isActive") Then old.isActive = False    ' stops its search
+        m.top.RemoveChild(old)
+    End While
+    pushView("Connect", {})
+End Sub
+
 Sub onCastPollDone()
     ' 204 or error — nothing to play, just reset so the next tick can fire.
     m.castPollTask = Invalid

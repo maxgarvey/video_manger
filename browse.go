@@ -4,6 +4,7 @@ package main
 import (
 	"net/http"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,11 +20,13 @@ type apiFolder struct {
 	Count        int    `json:"video_count"`
 	ThumbnailURL string `json:"thumbnail_url,omitempty"`
 	Location     string `json:"location"`
+	newestID     int64  // ids go up as videos are added
 }
 
 type apiListing struct {
 	Folders []apiFolder `json:"folders"`
 	Videos  []apiVideo  `json:"videos"`
+	Order   string      `json:"order"` // as used; servers without this can't sort
 }
 
 // displayPath formats a location for people, e.g. "Movies / Marvel / a.mkv".
@@ -48,6 +51,8 @@ func displayPath(root, folder, file string) string {
 //	dir=<id>          registered directory; omit for the top of the library
 //	path=<a/b>        folder within dir
 //	type=<TV|Movie…>  only videos of this type
+//	order=<order>     title (default), added (newest first), or unwatched
+//	                  (by title, without finished videos)
 func (s *server) handleAPIBrowse(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var dirID int64
@@ -71,10 +76,22 @@ func (s *server) handleAPIBrowse(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, listFolder(videos, dirID, strings.Trim(q.Get("path"), "/")))
+	order := q.Get("order")
+	switch order {
+	case "added":
+	case "unwatched":
+		videos = slices.DeleteFunc(videos, func(v store.Video) bool { return v.Watched })
+	default:
+		order = "title"
+	}
+	out := listFolder(videos, dirID, strings.Trim(q.Get("path"), "/"), order == "added")
+	out.Order = order
+	writeJSON(w, out)
 }
 
-func listFolder(videos []store.Video, dirID int64, folder string) apiListing {
+// listFolder sorts by title, or with newest by when videos were added: a folder
+// counts as being as new as the newest video in it.
+func listFolder(videos []store.Video, dirID int64, folder string, newest bool) apiListing {
 	// With a single registered directory, start inside it.
 	if dirID == 0 && len(videos) > 0 {
 		dirID = videos[0].DirectoryID
@@ -128,6 +145,9 @@ func listFolder(videos []store.Video, dirID int64, folder string) apiListing {
 			continue
 		}
 		f := apiFolder{DirID: k.dir, Count: len(vs)}
+		for _, v := range vs {
+			f.newestID = max(f.newestID, v.ID)
+		}
 		if k.name == "" {
 			f.Name = folderLabel(vs[0].RootPath)
 		} else {
@@ -146,6 +166,9 @@ func listFolder(videos []store.Video, dirID int64, folder string) apiListing {
 	}
 	sort.Slice(out.Folders, func(i, j int) bool {
 		a, b := out.Folders[i], out.Folders[j]
+		if newest {
+			return a.newestID > b.newestID
+		}
 		if x, y := strings.ToLower(a.Name), strings.ToLower(b.Name); x != y {
 			return x < y
 		}
@@ -155,6 +178,9 @@ func listFolder(videos []store.Video, dirID int64, folder string) apiListing {
 		out.Videos = append(out.Videos, videoToAPI(v))
 	}
 	sort.SliceStable(out.Videos, func(i, j int) bool {
+		if newest {
+			return out.Videos[i].ID > out.Videos[j].ID
+		}
 		return strings.ToLower(out.Videos[i].DisplayTitle) < strings.ToLower(out.Videos[j].DisplayTitle)
 	})
 	return out

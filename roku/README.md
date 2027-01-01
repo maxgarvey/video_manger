@@ -78,6 +78,18 @@ on from the same screen.
 
 ---
 
+## Casting
+
+**Cast** in the web UI plays a video on the Roku, and opens the channel first if it
+isn't running. The button appears while the Roku is on, once the channel has been
+opened with that server. If the channel was last used with another server, casting
+switches it to the one the video is on.
+
+If the Roku turns this down, check *Settings > System > Advanced system settings >
+Control by mobile apps* on the Roku.
+
+---
+
 ## Navigation
 
 | Action | Remote Button |
@@ -90,6 +102,7 @@ on from the same screen.
 | Jump there now, or call it off | OK, or Back |
 | Play the next episode, or don't | OK, or Back, in the last 30 seconds |
 | Turn autoplay of the next episode off or on | * while it is offered |
+| Sort a list of videos: A to Z, newest first, or unwatched only | * |
 | Continue Watching, Recently Added | Right from the main menu |
 | Go back 20 seconds | Instant Replay |
 | Start over, just after resuming | Down |
@@ -125,8 +138,8 @@ roku/
 
 | Endpoint | Used by |
 |----------|---------|
-| `GET /api/videos` | ContentList (videos mode) |
-| `GET /api/videos?type=Movie` | ContentList (movies mode) |
+| `GET /api/browse?type=…&dir=…&path=…&order=…` | ContentList (videos mode) |
+| `GET /api/videos?type=…` | ContentList (servers without `/api/browse`) |
 | `GET /api/random` | ContentList (menu → Random) |
 | `GET /api/shows` | ContentList (shows mode) |
 | `GET /api/shows/{show}/seasons` | ContentList (seasons mode) |

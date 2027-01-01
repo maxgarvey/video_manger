@@ -51,6 +51,9 @@ type rokuUpdate struct {
 	err      string               // why the last update failed
 	lookedUp map[string]time.Time // addresses recently checked for being a Roku
 
+	reachable bool // whether the known Roku was on at reachedAt; see rokuReachable
+	reachedAt time.Time
+
 	ecpPort, webPort string // overridden in tests
 }
 

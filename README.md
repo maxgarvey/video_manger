@@ -65,7 +65,7 @@ Point it at a folder. Open a browser. Watch your videos.
 - **Color & audio tools** — draggable floating widgets with brightness/contrast/saturation/hue/sepia sliders plus 10 colour presets (Vivid, VHS, Noir, Film, …) and 9 audio EQ presets (Bass Boost, Classical, Cinematic, …); save unlimited custom presets to localStorage
 - **yt-dlp integration** — paste one or more URLs, download directly into the library with live SSE progress; metadata from `.info.json` is written into the file
 - **Roku channel** — browse folders and shows/seasons/episodes with thumbnail grids, live search-as-you-type, info overlay with like/fav buttons, streams over LAN (`roku/`)
-- **Cast to Roku** — push the current video from the web UI to the Roku channel (poll-based queue, mDNS discovery)
+- **Cast to Roku** — push the current video from the web UI to the Roku channel (opens the channel if needed)
 - **JSON API** — `/api/*` endpoints for external clients (shows, seasons, episodes, tags, search, recently watched)
 - **Desktop app** — Electron wrapper (`make electron`) that bundles the Go server into a double-clickable macOS app; experimental Tauri equivalent (`make tauri`)
 

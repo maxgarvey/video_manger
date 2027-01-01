@@ -19,6 +19,15 @@ Sub init()
     m.homeRaw      = ""
     m.homeRows     = []       ' videos on each shelf
     m.inShelves    = False
+    m.canSort      = False    ' PCs running a version before 1.6 can't
+
+    ' What * steps through; the ids are those of /api/browse.
+    m.orders = [
+        {id: "title",     label: "A to Z"},
+        {id: "added",     label: "Newest first"},
+        {id: "unwatched", label: "Unwatched only"}
+    ]
+    m.orderLabel  = m.top.FindNode("orderLabel")
 
     m.shelves     = m.top.FindNode("shelves")
     m.shelves.ObserveField("rowItemSelected", "onShelfSelected")
@@ -52,6 +61,7 @@ End Sub
 
 Sub onLost()
     m.lost = True
+    m.orderLabel.visible = False    ' the message needs the space
     m.statusLabel.text = "Can't reach your PC. Reconnecting…"
     ' If covered by another view, onActivated tries again.
     If m.top.isActive Then m.top.navAction = {type: "lost"}
@@ -113,7 +123,7 @@ Function buildURL(mode As String) As String
     Else If mode = "episodes"
         Return s + "/api/shows/" + urlEncode(m.top.showName) + "/seasons/" + m.top.seasonNumber.ToStr() + "/episodes"
     Else If mode = "videos"
-        Return s + "/api/browse?type=" + urlEncode(m.top.videoType) + "&dir=" + m.top.dirID + "&path=" + urlEncode(m.top.folderPath)
+        Return s + "/api/browse?type=" + urlEncode(m.top.videoType) + "&dir=" + m.top.dirID + "&path=" + urlEncode(m.top.folderPath) + "&order=" + m.top.order
     Else If mode = "flat"
         ' For PCs running a version without /api/browse.
         Return s + "/api/videos?type=" + urlEncode(m.top.videoType)
@@ -126,6 +136,8 @@ End Function
 Sub startFetch(url As String, mode As String)
     ' Stop any in-flight request for a previous mode.
     If m.fetchTask <> Invalid
+        m.fetchTask.UnobserveField("result")
+        m.fetchTask.UnobserveField("errMsg")
         m.fetchTask.control = "STOP"
         m.fetchTask = Invalid
     End If
@@ -158,6 +170,8 @@ Sub onFetchDone()
     Else If mode = "episodes"
         processEpisodes(data)
     Else If mode = "videos"
+        m.canSort = (data.order <> Invalid)
+        showOrder()
         processVideos(data.videos, data.folders)
     Else If mode = "flat"
         processVideos(data, [])
@@ -360,6 +374,7 @@ Sub processVideos(videos As Dynamic, folders As Dynamic)
     If folders = Invalid Then folders = []
     If videos.Count() + folders.Count() = 0
         m.statusLabel.text = "No videos found."
+        If m.canSort And m.top.order = "unwatched" Then m.statusLabel.text = "You've watched everything here."
         populateList([])
         Return
     End If
@@ -378,6 +393,27 @@ Sub processVideos(videos As Dynamic, folders As Dynamic)
 
     m.statusLabel.text = ""
     populateThumbGrid(rows)
+End Sub
+
+' ── Sorting ───────────────────────────────────────────────────────────────────
+
+Sub showOrder()
+    m.orderLabel.visible = m.canSort
+    m.orderLabel.text = "*  " + m.orders[orderIndex()].label
+End Sub
+
+Function orderIndex() As Integer
+    For i = 0 To m.orders.Count() - 1
+        If m.orders[i].id = m.top.order Then Return i
+    End For
+    Return 0
+End Function
+
+' Folders opened from here start out in the same order.
+Sub nextOrder()
+    m.top.order = m.orders[(orderIndex() + 1) Mod m.orders.Count()].id
+    showOrder()
+    loadContent()
 End Sub
 
 Function plural(count As Integer, noun As String) As String
@@ -489,7 +525,8 @@ Sub onThumbGridSelected()
                 videoType: m.top.videoType,
                 dirID: item.dir.ToStr(),
                 folderPath: item.path,
-                folderLabel: item.name
+                folderLabel: item.name,
+                order: m.top.order
             }
         }
         Return
@@ -653,6 +690,10 @@ Function onKeyEvent(key As String, press As Boolean) As Boolean
     ' The shelves keep Left to themselves except on the first card.
     If m.inShelves And (key = "left" Or key = "back")
         leaveShelves()
+        Return True
+    End If
+    If key = "options" And m.canSort And Not m.lost
+        nextOrder()
         Return True
     End If
     If key = "back"

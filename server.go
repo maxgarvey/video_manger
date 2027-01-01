@@ -72,7 +72,7 @@ type server struct {
 	probedPathsMu sync.Mutex
 	// Roku cast: one pending video to play, cleared after the Roku polls it.
 	castVideoID  int64
-	castPostedAt time.Time
+	castExpires  time.Time
 	castLastPoll time.Time // updated on every /roku/poll call
 	castMu       sync.Mutex
 

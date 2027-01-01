@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func enableRoku(t *testing.T, srv *server) {
@@ -101,5 +102,59 @@ func TestHandleRokuCast_BadID(t *testing.T) {
 	srv.routes().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for bad ID, got %d", rec.Code)
+	}
+}
+
+func TestHandleRokuCast_OpensChannel(t *testing.T) {
+	srv, roku := newRokuTest(t)
+	srv.sharing.set(true)
+	srv.port = "8080"
+	ctx := context.Background()
+	v := addTestVideo(t, srv, t.TempDir()+"/film.mp4")
+	call := func(method, path string) (int, string) {
+		rec := do(srv, method, path, fromPC, nil)
+		return rec.Code, rec.Body.String()
+	}
+	cast := "/roku/cast/" + itoa(v.ID)
+
+	if code, _ := call("GET", "/roku/connected"); code != http.StatusNoContent {
+		t.Errorf("no Roku seen yet: connected %d", code)
+	}
+	srv.store.SaveSettings(ctx, map[string]string{"roku_ip": "127.0.0.1", "roku_serial": "X1"}) //nolint:errcheck
+	if code, body := call("GET", "/roku/connected"); code != http.StatusOK || !strings.Contains(body, "false") {
+		t.Errorf("Roku on, channel closed: %d %s", code, body)
+	}
+
+	// A refused cast is explained, and doesn't play later.
+	roku.refuse = http.StatusForbidden
+	if code, body := call("POST", cast); code != http.StatusBadGateway || !strings.Contains(body, "Control by mobile apps") {
+		t.Errorf("refused: %d %s", code, body)
+	}
+	if srv.castVideoID != 0 {
+		t.Error("refused cast still queued")
+	}
+
+	roku.refuse = 0
+	if code, body := call("POST", cast); code != http.StatusNoContent {
+		t.Fatalf("cast: %d %s", code, body)
+	}
+	if roku.launched != "http://127.0.0.1:8080" {
+		t.Errorf("launched with server %q", roku.launched)
+	}
+	if code, _ := call("GET", "/roku/poll"); code != http.StatusOK {
+		t.Errorf("poll after launch: %d", code)
+	}
+
+	// Now that the channel is running, it must not be restarted.
+	roku.launched = ""
+	if code, _ := call("POST", cast); code != http.StatusNoContent || roku.launched != "" {
+		t.Errorf("running channel: %d, launched %q", code, roku.launched)
+	}
+
+	// Another Roku has been given the address.
+	srv.castLastPoll = time.Time{}
+	roku.serial = "OTHER"
+	if code, _ := call("POST", cast); code != http.StatusBadGateway || roku.launched != "" {
+		t.Errorf("other Roku: %d, launched %q", code, roku.launched)
 	}
 }

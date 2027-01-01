@@ -462,7 +462,7 @@
     .pfocus-btn:hover { background: rgba(20,40,20,0.95); border-color: #3a6a3a; color: #6f6; }
     body.parallel-mode .tab-pane .pfocus-btn { display: block; }
     body.parallel-mode .tab-pane:hover .pfocus-btn { opacity: 1; }
-    /* Cast button — only visible when the Roku is actively polling */
+    /* Cast button — only visible when the Roku is on */
     body.roku-live .roku-cast-btn { display: inline-flex !important; }
     /* In parallel mode the action bar wraps; hide the flex spacer so buttons
        pack left and don't end up alone on a wrapped line. */
@@ -2204,7 +2204,7 @@
     // Keyboard shortcuts: L=library  I=scroll-to-info  S=settings  →=random  Esc=close all
     // ── Roku live-detection ───────────────────────────────────────────
     // Poll /roku/connected every 4 s. Toggle .roku-live on <body> so the
-    // Cast button appears only when the Roku app is actively running.
+    // Cast button appears only when the Roku app is running or can be opened.
     {{if .RokuEnabled}}
     (function() {
       function checkRoku() {

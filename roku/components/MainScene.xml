@@ -21,6 +21,8 @@
     <interface>
         <!-- Set to True to close the channel; watched by source/main.brs -->
         <field id="exitChannel" type="boolean" value="false" />
+        <!-- The server that opened the channel to cast a video -->
+        <field id="castServer" type="string" value="" onChange="onCastServer" />
     </interface>
 
     <script type="text/brightscript" uri="pkg:/source/api.brs" />

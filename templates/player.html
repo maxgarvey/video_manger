@@ -183,12 +183,12 @@
               btn.textContent='📺 Sent!';btn.style.opacity='1';btn.style.color='#6f6';
               setTimeout(function(){btn.textContent='📺 Cast';btn.style.color='';btn.style.opacity='0.7';btn.disabled=false;},2000);
             } else {
-              btn.textContent='📺 Failed';btn.style.color='#f87';btn.style.opacity='1';
-              setTimeout(function(){btn.textContent='📺 Cast';btn.style.color='';btn.style.opacity='0.7';btn.disabled=false;},2000);
+              btn.textContent='📺 Cast';btn.style.opacity='0.7';btn.disabled=false;
+              r.text().then(function(t){alert(t.trim()||'The video could not be sent to the Roku.');});
             }
           }).catch(function(){btn.disabled=false;btn.style.opacity='0.7';});
       })(this)"
-      title="Send this video to the Roku"
+      title="Play this video on the Roku, opening Video Manger there if needed"
     >📺 Cast</button>
     <span class="action-spacer" style="flex:1"></span>
     <button class="btn-sm single-hide" style="font-size:0.75rem"

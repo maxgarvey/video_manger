@@ -13,6 +13,7 @@
     videoType     (string)  – populated when mode = "videos" to filter by type
     dirID, folderPath, folderLabel – the folder to show when mode = "videos";
                               left empty for the top of the library
+    order         (string)  – how mode = "videos" is sorted, see m.orders in the .brs
     navAction     (assocarray, alwaysNotify) – signals navigation events to MainScene
 -->
 <component name="ContentList" extends="Group">
@@ -26,6 +27,7 @@
         <field id="dirID"        type="string"       value="" />
         <field id="folderPath"   type="string"       value="" />
         <field id="folderLabel"  type="string"       value="" />
+        <field id="order"        type="string"       value="title" />
         <field id="navAction"    type="assocarray"   alwaysNotify="true" />
         <!-- See "lost" in MainScene.xml -->
         <field id="notice"       type="string"       alwaysNotify="true" onChange="onNotice" />
@@ -54,6 +56,17 @@
             translation="[90, 110]"
             font="font:SmallSystemFont"
             color="0xAAAAAAFF"
+            text="" />
+
+        <!-- Sort order and the button that changes it (videos only) -->
+        <Label
+            id="orderLabel"
+            translation="[1230, 110]"
+            width="600"
+            horizAlign="right"
+            font="font:SmallSystemFont"
+            color="0xAAAAAAFF"
+            visible="false"
             text="" />
 
         <!-- Primary list – used for the menu -->
