@@ -910,29 +910,10 @@ func (s *SQLiteStore) PruneExpiredSessions(ctx context.Context) error {
 
 // --- Watch history ---
 
+// RecordWatch saves the resume position. Reaching the credits also marks the
+// video watched; starting it doesn't, and rewatching doesn't unmark it.
 func (s *SQLiteStore) RecordWatch(ctx context.Context, videoID int64, position float64) error {
-	// Upsert position/timestamp in watch_history.
-	_, err := s.conn.ExecContext(ctx, `
-		INSERT INTO watch_history (video_id, position, watched_at)
-		VALUES (?, ?, datetime('now'))
-		ON CONFLICT (video_id) DO UPDATE SET
-			position   = excluded.position,
-			watched_at = excluded.watched_at
-	`, videoID, position)
-	if err != nil {
-		return err
-	}
-	// Only flip watched 0→1 (avoids duplicate watch_events on repeated progress saves).
-	res, err := s.conn.ExecContext(ctx,
-		`UPDATE videos SET watched = 1 WHERE id = ? AND watched = 0`, videoID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		_, err = s.conn.ExecContext(ctx,
-			`INSERT INTO watch_events (video_id) VALUES (?)`, videoID)
-	}
-	return err
+	return s.BatchRecordWatch(ctx, []ProgressItem{{ID: videoID, Position: position}})
 }
 
 func (s *SQLiteStore) BatchRecordWatch(ctx context.Context, items []ProgressItem) error {
@@ -940,32 +921,58 @@ func (s *SQLiteStore) BatchRecordWatch(ctx context.Context, items []ProgressItem
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 	for _, item := range items {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO watch_history (video_id, position, watched_at)
-			VALUES (?, ?, datetime('now'))
-			ON CONFLICT (video_id) DO UPDATE SET
-				position   = excluded.position,
-				watched_at = excluded.watched_at
-		`, item.ID, item.Position); err != nil {
-			tx.Rollback() //nolint:errcheck
+		if err := savePosition(ctx, tx, item); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx,
-			`UPDATE videos SET watched = 1 WHERE id = ? AND watched = 0`, item.ID)
-		if err != nil {
-			tx.Rollback() //nolint:errcheck
+		if err := flagWatched(ctx, tx, item.ID, `duration_s > 0 AND ? >= duration_s * ?`, item.Position, FinishedAtShare); err != nil {
 			return err
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO watch_events (video_id) VALUES (?)`, item.ID); err != nil {
-				tx.Rollback() //nolint:errcheck
-				return err
-			}
 		}
 	}
 	return tx.Commit()
+}
+
+// MarkWatched marks a video watched whatever its position, and makes it start
+// from the beginning next time.
+func (s *SQLiteStore) MarkWatched(ctx context.Context, videoID int64) error {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	if err := savePosition(ctx, tx, ProgressItem{ID: videoID, Position: 1}); err != nil {
+		return err
+	}
+	if err := flagWatched(ctx, tx, videoID, `1`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func savePosition(ctx context.Context, tx *sql.Tx, item ProgressItem) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO watch_history (video_id, position, watched_at)
+		VALUES (?, ?, datetime('now'))
+		ON CONFLICT (video_id) DO UPDATE SET
+			position   = excluded.position,
+			watched_at = excluded.watched_at
+	`, item.ID, item.Position)
+	return err
+}
+
+// flagWatched marks an unwatched video watched if cond holds, and logs it once.
+func flagWatched(ctx context.Context, tx *sql.Tx, videoID int64, cond string, args ...any) error {
+	res, err := tx.ExecContext(ctx,
+		`UPDATE videos SET watched = 1 WHERE id = ? AND watched = 0 AND `+cond,
+		append([]any{videoID}, args...)...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		_, err = tx.ExecContext(ctx, `INSERT INTO watch_events (video_id) VALUES (?)`, videoID)
+	}
+	return err
 }
 
 func (s *SQLiteStore) ClearWatch(ctx context.Context, videoID int64) error {

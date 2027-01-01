@@ -174,7 +174,7 @@ func TestHandleVideoList_ShowsWatchedIndicator(t *testing.T) {
 	d, _ := srv.store.AddDirectory(ctx, "/videos")
 	v1, _ := srv.store.UpsertVideo(ctx, d.ID, d.Path, "watched.mp4")
 	srv.store.UpsertVideo(ctx, d.ID, d.Path, "unwatched.mp4")
-	srv.store.RecordWatch(ctx, v1.ID, 10.0)
+	srv.store.MarkWatched(ctx, v1.ID) //nolint:errcheck
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/videos/group?show=videos", nil)
@@ -230,7 +230,7 @@ func TestHandleVideoList_ShowsLastWatched(t *testing.T) {
 	ctx := context.Background()
 	d, _ := srv.store.AddDirectory(ctx, "/videos")
 	v, _ := srv.store.UpsertVideo(ctx, d.ID, d.Path, "recent.mp4")
-	srv.store.RecordWatch(ctx, v.ID, 10.0) //nolint:errcheck
+	srv.store.MarkWatched(ctx, v.ID) //nolint:errcheck
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/videos/group?show=videos", nil)

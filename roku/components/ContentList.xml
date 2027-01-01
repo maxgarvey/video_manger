@@ -52,7 +52,7 @@
             color="0xAAAAAAFF"
             text="" />
 
-        <!-- Primary list – used for menu / shows / seasons -->
+        <!-- Primary list – used for the menu -->
         <LabelList
             id="list"
             translation="[90, 160]"
@@ -61,11 +61,11 @@
             numRows="13"
             focusedColor="0xFFFFFFFF"
             color="0xCCCCCCFF"
-            focusBitmapUri=""
+            focusBitmapUri="pkg:/images/focus.png"
             focusFootprintBitmapUri=""
             drawFocusFeedback="true" />
 
-        <!-- Thumbnail grid – used for episodes / videos / recent (single column) -->
+        <!-- Thumbnail grid – used for everything else (single column) -->
         <MarkupGrid
             id="thumbGrid"
             translation="[90, 160]"

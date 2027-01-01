@@ -938,7 +938,7 @@ func TestHandleNextUnwatched(t *testing.T) {
 	}
 
 	// Mark watched — should be excluded
-	srv.store.RecordWatch(ctx, v.ID, 1) //nolint:errcheck
+	srv.store.MarkWatched(ctx, v.ID) //nolint:errcheck
 	rec3 := httptest.NewRecorder()
 	req3 := httptest.NewRequest(http.MethodGet, "/videos/next-unwatched", nil)
 	srv.routes().ServeHTTP(rec3, req3)

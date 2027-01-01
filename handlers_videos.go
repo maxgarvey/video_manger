@@ -502,7 +502,7 @@ func (s *server) handleMarkWatched(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.store.RecordWatch(r.Context(), id, 1); err != nil {
+	if err := s.store.MarkWatched(r.Context(), id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

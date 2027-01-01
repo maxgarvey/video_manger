@@ -45,7 +45,7 @@ MainScene (owns m.stack — array of pushed component nodes)
 2. `ContentList` fetches `/api/shows` via `HttpTask` (background Task thread) → renders thumbnail grid
 3. Selecting a show/season re-fetches into the same `ContentList` (mode switch), drilling down to episodes
 4. Selecting an episode fires `navAction` → `MainScene` pushes `Player` with the video data
-5. `Player` streams `/video/{id}` and POSTs the playback position every 10 s; on finish it resets progress and pops back
+5. `Player` streams `/video/{id}` and POSTs the playback position every 10 s; on finish it marks the video watched (which resets progress) and pops back
 
 ### Data Flow: Cast (Web UI → Roku)
 

@@ -20,6 +20,8 @@
         <field id="videoData" type="assocarray"           onChange="onVideoDataChange" />
         <field id="navAction" type="assocarray"           alwaysNotify="true" />
         <field id="isActive"  type="boolean"  value="false" onChange="onActivated" />
+        <!-- Set by MainScene before it removes the player for another video -->
+        <field id="closing"   type="boolean"  value="false" onChange="onClosing" />
     </interface>
 
     <script type="text/brightscript" uri="pkg:/source/api.brs" />
@@ -38,14 +40,14 @@
           MTV-style info/rating overlay – shown when the user presses Up.
           Sits at the bottom third of the screen, rendered on top of the video.
         -->
-        <Group id="infoOverlay" visible="false">
+        <Group id="infoOverlay" translation="[0, -40]" visible="false">
 
             <!-- Translucent dark bar -->
             <Rectangle
                 id="overlayBg"
                 translation="[0, 756]"
                 width="1920"
-                height="324"
+                height="364"
                 color="0x000000D4" />
 
             <!-- ── Left column: video metadata ─────────────────────────── -->
@@ -117,7 +119,7 @@
                 translation="[60, 1020]"
                 width="600"
                 font="font:SmallSystemFont"
-                color="0x666666FF"
+                color="0xAAAAAAFF"
                 text="" />
 
             <!-- ── Right column: rating buttons ───────────────────────── -->
@@ -173,16 +175,16 @@
                 translation="[1500, 1036]"
                 width="360"
                 font="font:SmallSystemFont"
-                color="0x555555FF"
+                color="0xAAAAAAFF"
                 text="←  →  select    OK  change" />
 
         </Group>
 
         <!-- Brief confirmation, e.g. "Subtitles: English" -->
         <Timer id="toastTimer" duration="2.5" repeat="false" />
-        <Group id="toastBox" translation="[610, 60]" visible="false">
-            <Rectangle width="700" height="80" color="0x000000CC" />
-            <Label id="toast" width="700" height="80" horizAlign="center" vertAlign="center"
+        <Group id="toastBox" translation="[410, 60]" visible="false">
+            <Rectangle width="1100" height="80" color="0x000000CC" />
+            <Label id="toast" width="1100" height="80" horizAlign="center" vertAlign="center"
                 font="font:MediumSystemFont" color="0xFFFFFFFF" text="" />
         </Group>
 

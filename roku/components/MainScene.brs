@@ -50,7 +50,7 @@ End Sub
 Sub stopCastPolling()
     If m.castPollTimer = Invalid Then Return
     m.castPollTimer.control = "stop"
-    m.castPollTask = Invalid
+    ' A poll in flight is left to finish: the PC hands out each cast only once.
     Print "MainScene: cast polling stopped"
 End Sub
 
@@ -80,6 +80,7 @@ End Sub
 
 Sub onCastPollResult()
     ' A non-empty result means a video was queued — play it immediately.
+    If m.castPollTask = Invalid Then Return
     raw = m.castPollTask.result
     m.castPollTask = Invalid
     If raw = "" Or raw = Invalid Then Return
@@ -90,6 +91,7 @@ Sub onCastPollResult()
     If m.stack.Count() > 0
         top = m.stack[m.stack.Count() - 1]
         If top.subtype() = "Player"
+            top.closing = True    ' saves its position
             popView()
         End If
     End If
@@ -141,7 +143,9 @@ Sub pushView(compName, params)
 
     ' Hide the previous top-of-stack view to avoid rendering both at once.
     If m.stack.Count() > 0
-        m.stack[m.stack.Count() - 1].visible = False
+        covered = m.stack[m.stack.Count() - 1]
+        covered.visible = False
+        If covered.HasField("isActive") Then covered.isActive = False
     End If
 
     m.stack.Push(node)

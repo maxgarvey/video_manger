@@ -164,6 +164,10 @@ type ShowSummary struct {
 	ThumbVideoID int64 // 0 when no video has a thumbnail
 }
 
+// FinishedAtShare is how much of a video counts as all of it: the rest is
+// credits. Also in templates/player.html.
+const FinishedAtShare = 0.95
+
 // Store is the backend-agnostic interface for all persistence operations.
 // Swap implementations (e.g. SQLite → Postgres) by providing a different Store.
 type Store interface {
@@ -224,6 +228,7 @@ type Store interface {
 	// Watch history
 	RecordWatch(ctx context.Context, videoID int64, position float64) error
 	BatchRecordWatch(ctx context.Context, items []ProgressItem) error
+	MarkWatched(ctx context.Context, videoID int64) error
 	ClearWatch(ctx context.Context, videoID int64) error
 	GetWatch(ctx context.Context, videoID int64) (WatchRecord, error)
 	ListWatchHistory(ctx context.Context) (map[int64]WatchRecord, error)

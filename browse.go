@@ -155,7 +155,7 @@ func listFolder(videos []store.Video, dirID int64, folder string) apiListing {
 		out.Videos = append(out.Videos, videoToAPI(v))
 	}
 	sort.SliceStable(out.Videos, func(i, j int) bool {
-		return strings.ToLower(out.Videos[i].Title) < strings.ToLower(out.Videos[j].Title)
+		return strings.ToLower(out.Videos[i].DisplayTitle) < strings.ToLower(out.Videos[j].DisplayTitle)
 	})
 	return out
 }

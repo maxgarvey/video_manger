@@ -1571,3 +1571,42 @@ func TestListTagsByUsage_OrdersByCount(t *testing.T) {
 		t.Errorf("expected unused tag last, got %q", tags[2].Name)
 	}
 }
+
+// --- Watched means finished ---
+
+func TestWatchedMeansFinished(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	d, _ := s.AddDirectory(ctx, "/videos")
+	watched := func(id int64) bool {
+		t.Helper()
+		v, err := s.GetVideo(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Watched
+	}
+
+	v, _ := s.UpsertVideo(ctx, d.ID, d.Path, "film.mp4")
+	s.UpdateVideoDuration(ctx, v.ID, 1000) //nolint:errcheck
+	for _, step := range []struct {
+		pos  float64
+		want bool
+	}{{10, false}, {949, false}, {950, true}, {10, true}} { // rewatching keeps the mark
+		if err := s.RecordWatch(ctx, v.ID, step.pos); err != nil {
+			t.Fatal(err)
+		}
+		if got := watched(v.ID); got != step.want {
+			t.Errorf("after %v s: watched = %v, want %v", step.pos, got, step.want)
+		}
+	}
+
+	unknown, _ := s.UpsertVideo(ctx, d.ID, d.Path, "unknown-length.mp4")
+	s.RecordWatch(ctx, unknown.ID, 5000) //nolint:errcheck
+	if watched(unknown.ID) {
+		t.Error("progress alone marked a video of unknown length watched")
+	}
+	if err := s.MarkWatched(ctx, unknown.ID); err != nil || !watched(unknown.ID) {
+		t.Errorf("MarkWatched: err %v, watched %v", err, watched(unknown.ID))
+	}
+}

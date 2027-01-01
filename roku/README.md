@@ -92,6 +92,9 @@ do not resolve mDNS names — use the numeric IP address instead.
 | Scroll list | Up / Down |
 | Play/pause | Play |
 | Seek | Rewind / Fast-forward |
+| Go back 20 seconds | Instant Replay |
+| Start over, just after resuming | Down |
+| Try again after an error | OK |
 
 ---
 
@@ -132,7 +135,7 @@ roku/
 | `GET /api/recently-watched` | ContentList (recent mode) |
 | `GET /video/{id}` | Player (video stream) |
 | `GET /videos/{id}/thumbnail` | Player (poster art) |
-| `POST /videos/{id}/progress` | Player (every 10 s + on back/finish) |
+| `POST /videos/{id}/progress` | Player (every 10 s + on back) |
 | `POST /videos/{id}/watched` | Player (on natural finish) |
 
 ---

@@ -120,3 +120,19 @@ func TestSyncDir_ListsBeforeDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIVideoDisplayFields(t *testing.T) {
+	srv := newTestServer(t)
+	addTree(t, srv, "Movies", "Marvel/Iron.Man.2008.1080p.mkv", "Marvel/Thor.mkv")
+	v := browse(t, srv, url.Values{}).Videos
+	if len(v) == 0 {
+		f := browse(t, srv, url.Values{}).Folders[0]
+		v = browse(t, srv, url.Values{"dir": {strconv.FormatInt(f.DirID, 10)}, "path": {f.Path}}).Videos
+	}
+	if len(v) != 2 {
+		t.Fatalf("videos: %+v", v)
+	}
+	if v[0].DisplayTitle != "Iron Man (2008)" || v[0].Title != "Iron.Man.2008.1080p.mkv" || v[0].Folder != "Movies / Marvel" {
+		t.Errorf("got %q, %q in %q", v[0].DisplayTitle, v[0].Title, v[0].Folder)
+	}
+}

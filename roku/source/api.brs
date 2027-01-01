@@ -129,6 +129,29 @@ Function formatDuration(seconds As Float) As String
 End Function
 
 ' ---------------------------------------------------------------------------
+' videoTitle(v As Object) As String
+' videoDetail(v As Object) As String
+'
+' The two lines describing a video in a list, e.g. "Iron Man (2008)" and
+' "2:06:03  ·  Movies / Marvel". Servers before 1.6 send no display_title or
+' folder, so these fall back to what they do send.
+' ---------------------------------------------------------------------------
+Function videoTitle(v As Object) As String
+    If v.display_title <> Invalid And v.display_title <> "" Then Return v.display_title
+    If v.title <> Invalid Then Return v.title
+    Return ""
+End Function
+
+Function videoDetail(v As Object) As String
+    parts = []
+    If v.duration_s <> Invalid And v.duration_s > 0 Then parts.Push(formatDuration(v.duration_s))
+    place = v.folder
+    If place = Invalid Then place = v.location
+    If place <> Invalid And place <> "" Then parts.Push(place)
+    Return parts.Join("  ·  ")
+End Function
+
+' ---------------------------------------------------------------------------
 ' videoRows(rows As Object) As Object
 '
 ' Builds the ContentNode tree shown by a MarkupGrid of VideoItem cells.

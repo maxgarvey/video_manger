@@ -1077,6 +1077,8 @@ function renderCustomAudioPresets(id) {
   if (!vid) return;
   vid.addEventListener('ended', function() {
     if (vid.loop) return;
+    // Progress alone can't tell when the library doesn't know the length.
+    fetch('/videos/' + videoID + '/watched', {method: 'POST'});
     // Find this video's row in the sidebar.
     var li = document.querySelector('li[data-video-id="' + videoID + '"]');
     if (!li) return;

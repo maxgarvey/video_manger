@@ -46,7 +46,7 @@ The central model. Key fields:
 | `ThumbnailPath` | string | Absolute path to JPEG thumbnail |
 | `DurationS` | float64 | Duration in seconds |
 | `ColorLabel` | string | UI color badge |
-| `Watched` | bool | Explicit watched flag |
+| `Watched` | bool | Finished (95 % or marked by hand), not merely started |
 
 Helper methods on `Video`:
 - `Title()` — returns `DisplayName` if set, otherwise `Filename`
@@ -118,6 +118,8 @@ Library sync also implements application-level retry (3 attempts, 100/200/400 ms
 | 018 | `watched` boolean flag on watch records |
 | 019 | `roku_enabled` setting seed |
 | 020 | Watch history performance index |
+| 021 | Home screen: resets `autoplay_random` |
+| 022 | Clears `watched` on videos left part-way |
 
 ## Tag Namespace Convention
 

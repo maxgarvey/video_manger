@@ -4,21 +4,23 @@
 '   1.  videoData field is set by MainScene when the component is pushed.
 '   2.  requestPlayback() asks the server how to play it; onPlaybackPlan() starts.
 '   3.  The progress timer fires every 10 s to POST the current position.
-'   4.  When playback finishes (state = "finished"), we POST position=0 to
-'       reset progress, then fire navAction back.
+'   4.  When playback finishes (state = "finished"), we POST /watched, which
+'       also resets progress, then fire navAction back.
 '   5.  If the user presses Back, we stop playback, POST the current position,
 '       and fire navAction back.
 '
 ' Key handling (Player Group holds focus, not the Video node):
 '   Up          – toggle the info/rating overlay
-'   Down        – dismiss the overlay (no-op if hidden)
+'   Down        – dismiss the overlay; hidden: start over, while that is offered
 '   Left/Right  – overlay visible: move between Like, Fav and Subtitles;
 '                 hidden: seek −10 s / +30 s
 '   OK          – overlay visible: use the selected button; hidden: pause/play
 '   Play        – pause/play (always)
 '   Fwd / Rev   – seek ±30 s / ±10 s (always)
+'   Replay      – seek −20 s (always)
 '   *           – next subtitle track / off
 '   Back        – stop, save progress, navAction back
+'   OK and Play try again while an error is shown.
 '
 ' All HTTP calls use HttpTask so they run on a background thread and never
 ' block playback or the UI render thread.
@@ -67,7 +69,6 @@ Sub init()
     m.currentRating = 0    ' 0 = none, 1 = like, 2 = fav
 
     m.planTask      = Invalid
-    m.postTasks     = []
     m.subs          = Invalid
     m.subIndex      = -1     ' index into m.subs, -1 = off
     m.burn          = -1     ' picture-based track drawn in by the PC
@@ -76,6 +77,9 @@ Sub init()
     m.startPos      = -1.0   ' resume position; negative until known
     m.started       = False
     m.reloading     = False
+    m.canRetry      = False  ' an error is shown that OK can retry
+    m.resumed       = False  ' part-way start not yet announced
+    m.offerRestart  = False  ' just announced; Down starts over
     m.captionMode   = m.video.globalCaptionMode    ' restored on exit
 
     m.subBtnBg      = m.top.FindNode("subBtnBg")
@@ -96,6 +100,7 @@ End Sub
 ' We focus the Player Group itself (not the Video node) so that all key
 ' events come directly to our onKeyEvent handler for full control.
 Sub onActivated()
+    If Not m.top.isActive Then Return
     m.top.SetFocus(True)
 End Sub
 
@@ -159,17 +164,17 @@ Function deviceCaps() As String
 End Function
 
 Sub onPlaybackPlanError()
-    showMessage("Can't reach your PC. Press Back and try again.")
+    showRetry("Can't reach your PC.")
 End Sub
 
 Sub onPlaybackPlan()
     plan = ParseJSON(m.planTask.result)
     If plan = Invalid
-        showMessage("Can't reach your PC. Press Back and try again.")
+        showRetry("Can't reach your PC.")
         Return
     End If
     If plan.error <> Invalid And plan.error <> ""
-        showMessage(plan.error)
+        showRetry(plan.error)
         Return
     End If
 
@@ -177,7 +182,10 @@ Sub onPlaybackPlan()
     If m.subs = Invalid Then m.subs = []
     If m.startPos < 0    ' first request for this video
         m.startPos = 0
-        If plan.position_s > 30 Then m.startPos = plan.position_s
+        If plan.position_s > 30
+            m.startPos = plan.position_s
+            m.resumed = True
+        End If
         m.subIndex = preferredSubtitle()
         If m.subIndex >= 0 And m.subs[m.subIndex].burn >= 0
             m.burn = m.subs[m.subIndex].burn
@@ -191,7 +199,7 @@ Sub onPlaybackPlan()
     content = CreateObject("roSGNode", "ContentNode")
     content.url          = m.serverURL + plan.url
     content.streamFormat = plan.stream_format
-    content.title        = m.top.videoData.title
+    content.title        = videoTitle(m.top.videoData)
     If plan.duration_s > 0 Then content.length = Int(plan.duration_s)
     If m.startPos > 0 Then content.playStart = Int(m.startPos)
 
@@ -224,6 +232,7 @@ End Sub
 ' ── Subtitles ─────────────────────────────────────────────────────────────────
 
 ' Index of the track to start with, honouring the last choice; -1 for none.
+' Without that language, only a track that doesn't say what it is will do.
 Function preferredSubtitle() As Integer
     section = CreateObject("roRegistrySection", "VideoManger")
     If m.subs.Count() = 0 Or Not section.Exists("subtitleLang") Then Return -1
@@ -232,7 +241,10 @@ Function preferredSubtitle() As Integer
     For i = 0 To m.subs.Count() - 1
         If m.subs[i].language = lang Then Return i
     End For
-    Return 0
+    For i = 0 To m.subs.Count() - 1
+        If m.subs[i].language = "und" Then Return i
+    End For
+    Return -1
 End Function
 
 ' Off → first track → next track → … → Off
@@ -280,22 +292,37 @@ End Sub
 ' ── Messages ──────────────────────────────────────────────────────────────────
 
 Sub showMessage(text As String)
+    m.canRetry = False
     m.message.text = text
     m.messageBox.visible = True
 End Sub
 
+Sub showRetry(text As String)
+    showMessage(text + Chr(10) + "Press OK to try again, or Back to leave.")
+    m.canRetry = True
+End Sub
+
+Sub retry()
+    showMessage("Loading…")
+    requestPlayback()
+End Sub
+
 Sub hideMessage()
+    m.canRetry = False
     m.messageBox.visible = False
 End Sub
 
-Sub showToast(text As String)
+Sub showToast(text As String, seconds = 2.5 As Float)
+    m.offerRestart = False    ' its offer is no longer on screen
     m.toast.text = text
+    m.toastTimer.duration = seconds
     m.toastBox.visible = True
     m.toastTimer.control = "stop"
     m.toastTimer.control = "start"
 End Sub
 
 Sub onToastTimer()
+    m.offerRestart = False
     m.toastBox.visible = False
 End Sub
 
@@ -310,15 +337,15 @@ Sub populateOverlayLabels(v As Dynamic)
     If showName <> ""
         m.ovShow.text = showName
     Else
-        m.ovShow.text = v.title
+        m.ovShow.text = videoTitle(v)
     End If
 
     ' Line 2: episode title in quotes (or video title if show is set)
     episodeTitle = ""
-    If v.show <> Invalid And v.show <> "" And v.title <> Invalid And v.title <> ""
-        episodeTitle = Chr(34) + v.title + Chr(34)
-    Else If v.episode_title <> Invalid And v.episode_title <> ""
+    If v.episode_title <> Invalid And v.episode_title <> ""
         episodeTitle = Chr(34) + v.episode_title + Chr(34)
+    Else If showName <> ""
+        episodeTitle = Chr(34) + videoTitle(v) + Chr(34)
     End If
     m.ovTitle.text = episodeTitle
 
@@ -471,7 +498,7 @@ Sub saveProgress()
     If m.videoID = Invalid Or m.serverURL = "" Then Return
     If Not m.started Then Return    ' don't overwrite the resume point with 0
     position = m.video.position
-    If position = Invalid Then Return
+    If position = Invalid Or position <= 0 Then Return    ' 0 also follows a failure
     url  = m.serverURL + "/videos/" + m.videoID.ToStr() + "/progress"
     body = "position=" + Str(position).Trim()
     postAsync(url, body)
@@ -482,10 +509,27 @@ Sub postAsync(url As String, body As String)
     task.url    = url
     task.method = "POST"
     task.body   = body
+    ' A request is dropped when nothing holds its node, and this player may be
+    ' about to close, so the scene holds it.
+    pending = m.top.GetScene().FindNode("pendingPosts")
+    pending.AppendChild(task)
+    If pending.GetChildCount() > 6 Then pending.RemoveChildIndex(0)
     task.control = "RUN"
-    ' Hold a reference or the request is dropped when the node is collected.
-    m.postTasks.Push(task)
-    If m.postTasks.Count() > 6 Then m.postTasks.Shift()
+End Sub
+
+' ── Closing ───────────────────────────────────────────────────────────────────
+
+Sub closePlayer()
+    m.progressTimer.control = "stop"
+    saveProgress()    ' before stopping, which can reset the position
+    m.reloading = True    ' ignore state changes from here on
+    m.video.control = "stop"
+    hideOverlay()
+    m.video.globalCaptionMode = m.captionMode
+End Sub
+
+Sub onClosing()
+    If m.top.closing Then closePlayer()
 End Sub
 
 ' ── Video state changes ───────────────────────────────────────────────────────
@@ -497,6 +541,11 @@ Sub onVideoState()
     If state = "playing"
         m.started = True
         hideMessage()
+        If m.resumed
+            m.resumed = False
+            showToast("Resumed at " + formatDuration(m.startPos) + "  ·  Press Down to start over", 8)
+            m.offerRestart = True
+        End If
     End If
 
     If state = "finished"
@@ -504,8 +553,7 @@ Sub onVideoState()
         hideOverlay()
         m.video.globalCaptionMode = m.captionMode
         If m.videoID <> Invalid And m.serverURL <> ""
-            postAsync(m.serverURL + "/videos/" + m.videoID.ToStr() + "/progress", "position=0")
-            postAsync(m.serverURL + "/videos/" + m.videoID.ToStr() + "/watched",  "")
+            postAsync(m.serverURL + "/videos/" + m.videoID.ToStr() + "/watched", "")
         End If
         m.top.navAction = {type: "back"}
 
@@ -521,7 +569,8 @@ Sub onVideoState()
             requestPlayback()
         Else
             saveProgress()
-            showMessage("This video couldn't be played. Press Back to choose another.")
+            If m.started And m.video.position > 0 Then m.startPos = m.video.position
+            showRetry("This video couldn't be played.")
         End If
     End If
 End Sub
@@ -533,12 +582,13 @@ Function onKeyEvent(key As String, press As Boolean) As Boolean
 
     ' Back always exits the player.
     If key = "back"
-        m.progressTimer.control = "stop"
-        m.video.control = "stop"
-        saveProgress()
-        hideOverlay()
-        m.video.globalCaptionMode = m.captionMode
+        closePlayer()
         m.top.navAction = {type: "back"}
+        Return True
+    End If
+
+    If m.canRetry And (key = "OK" Or key = "play")
+        retry()
         Return True
     End If
 
@@ -560,7 +610,12 @@ Function onKeyEvent(key As String, press As Boolean) As Boolean
 
     ' Down: dismiss overlay.
     If key = "down"
-        If m.overlayVisible Then hideOverlay()
+        If m.overlayVisible
+            hideOverlay()
+        Else If m.offerRestart
+            m.video.seek = 0
+            showToast("Starting from the beginning")
+        End If
         Return True
     End If
 
@@ -617,6 +672,10 @@ Function onKeyEvent(key As String, press As Boolean) As Boolean
     End If
     If key = "rev"
         seekBy(-10)
+        Return True
+    End If
+    If key = "replay"
+        seekBy(-20)
         Return True
     End If
 

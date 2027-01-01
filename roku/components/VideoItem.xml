@@ -2,7 +2,7 @@
 <!--
   VideoItem.xml
   ItemComponent for the MarkupGrid in ContentList.
-  Displays a thumbnail on the left, then a title with the location below it.
+  Displays a thumbnail on the left, then a title with its length and folder below it.
   Folders get a folder badge on the thumbnail and an arrow on the right.
   Fields set by MarkupGrid automatically:
     itemContent  (node)  – ContentNode built by videoRows() in api.brs
@@ -38,7 +38,7 @@
             font="font:MediumSystemFont"
             text="" />
 
-        <!-- Location, e.g. "Movies / Marvel / Iron Man.mkv" -->
+        <!-- Length and folder, e.g. "2:06:03  ·  Movies / Marvel" -->
         <Label
             id="detailLbl"
             translation="[184, 58]"

@@ -30,9 +30,14 @@ Sub init()
 End Sub
 
 ' Called by MainScene after AppendChild — safe to call SetFocus here.
+' Coming back from a video returns to the result it was started from.
 Sub onActivated()
-    m.keyboard.SetFocus(True)
-    m.gridFocused = False
+    If Not m.top.isActive Then Return
+    If m.gridFocused
+        m.thumbGrid.SetFocus(True)
+    Else
+        m.keyboard.SetFocus(True)
+    End If
 End Sub
 
 ' ── Key handling ──────────────────────────────────────────────────────────────
@@ -114,12 +119,7 @@ Sub onTextChange()
             m.fetchTask = Invalid
         End If
         m.statusLabel.text = ""
-        m.thumbGrid.visible = False
-        m.items = []
-        If m.gridFocused
-            m.keyboard.SetFocus(True)
-            m.gridFocused = False
-        End If
+        hideResults()
         Return
     End If
 
@@ -166,24 +166,20 @@ Sub onFetchDone()
 
     If data = Invalid Or data.Count() = 0
         m.statusLabel.text = "No results."
-        m.thumbGrid.visible = False
+        hideResults()
         Return
     End If
 
     rows    = []
     m.items = []
     For Each v In data
-        label = v.title
-        If v.duration_s <> Invalid And v.duration_s > 0
-            label = label + " (" + formatDuration(v.duration_s) + ")"
-        End If
         m.items.Push(v)
 
         thumbURL = ""
         If v.thumbnail_url <> Invalid And v.thumbnail_url <> ""
             thumbURL = m.top.serverURL + v.thumbnail_url
         End If
-        rows.Push({title: label, detail: v.location, thumb: thumbURL})
+        rows.Push({title: videoTitle(v), detail: videoDetail(v), thumb: thumbURL})
     End For
 
     count  = data.Count()
@@ -196,8 +192,17 @@ Sub onFetchDone()
 End Sub
 
 Sub onFetchError()
-    m.statusLabel.text = "Error: " + m.fetchTask.errMsg
+    Print "Search: "; m.fetchTask.errMsg
+    m.statusLabel.text = "Can't reach your PC. Press Play to search again."
+    hideResults()
+End Sub
+
+Sub hideResults()
     m.thumbGrid.visible = False
+    m.items = []
+    If Not m.gridFocused Then Return
+    m.gridFocused = False
+    If m.top.isActive Then m.keyboard.SetFocus(True)
 End Sub
 
 ' ── Selection ─────────────────────────────────────────────────────────────────

@@ -16,6 +16,7 @@ End Sub
 
 ' Called by MainScene after AppendChild — safe to call SetFocus here.
 Sub onActivated()
+    If Not m.top.isActive Then Return
     If m.keyboard.text = ""
         m.keyboard.text = m.top.serverURL
         If m.keyboard.text = "" Then m.keyboard.text = "http://192.168."

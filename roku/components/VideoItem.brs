@@ -29,10 +29,12 @@ End Sub
 
 Sub onFocusChange()
     If m.top.focusPercent > 0.5
-        m.focusBg.color  = "0x1a3a5aFF"
+        m.focusBg.color  = "0x2B6CB0FF"    ' same as images/focus.png
         m.titleLbl.color = "0xFFFFFFFF"
+        m.detailLbl.color = "0xFFFFFFFF"
     Else
         m.focusBg.color  = "0x00000000"
         m.titleLbl.color = "0xCCCCCCFF"
+        m.detailLbl.color = "0x999999FF"
     End If
 End Sub

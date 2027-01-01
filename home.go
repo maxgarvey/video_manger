@@ -16,8 +16,8 @@ import (
 
 const (
 	shelfSize       = 12
-	resumeAfterS    = 30   // less than this isn't worth resuming
-	finishedAtShare = 0.95 // the rest is credits; also in templates/player.html
+	resumeAfterS    = 30 // less than this isn't worth resuming
+	finishedAtShare = store.FinishedAtShare
 )
 
 type homeCard struct {
@@ -84,15 +84,21 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request) {
 func newHomeCard(v store.Video) homeCard {
 	c := homeCard{
 		ID:       v.ID,
-		Name:     v.DisplayName,
+		Name:     displayTitle(v),
 		Title:    v.Title(),
 		Location: displayPath(v.RootPath, v.Folder(), v.Filename),
 		HasThumb: v.ThumbnailPath != "",
 	}
-	if c.Name == "" || c.Name == v.Filename {
-		c.Name = tidyName(v.Filename)
-	}
 	return c
+}
+
+// displayTitle is the name to show people: the one they gave the video, or else
+// its tidied file name.
+func displayTitle(v store.Video) string {
+	if v.DisplayName == "" || v.DisplayName == v.Filename {
+		return tidyName(v.Filename)
+	}
+	return v.DisplayName
 }
 
 func partWatched(position, duration float64) bool {

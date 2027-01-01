@@ -28,6 +28,7 @@ End Sub
 
 ' Called by MainScene after AppendChild — safe to call SetFocus here.
 Sub onActivated()
+    If Not m.top.isActive Then Return
     If m.useThumbGrid
         m.thumbGrid.SetFocus(True)
     Else
@@ -253,23 +254,17 @@ Sub processShows(data As Dynamic)
         Return
     End If
 
-    labels = []
+    rows    = []
     m.items = []
     For Each show In data
-        label = show.title
-        If show.season_count > 0
-            label = label + " (" + show.season_count.ToStr() + " season"
-            If show.season_count <> 1
-                label = label + "s"
-            End If
-            label = label + ")"
-        End If
-        labels.Push(label)
+        detail = plural(show.episode_count, "episode")
+        If show.season_count > 0 Then detail = plural(show.season_count, "season") + "  ·  " + detail
         m.items.Push(show)
+        rows.Push({title: show.title, detail: detail, thumb: thumbURL(show)})
     End For
 
     m.statusLabel.text = ""
-    populateList(labels)
+    populateThumbGrid(rows)
 End Sub
 
 Sub processSeasons(data As Dynamic)
@@ -280,21 +275,15 @@ Sub processSeasons(data As Dynamic)
         Return
     End If
 
-    labels = []
+    rows    = []
     m.items = []
     For Each season In data
-        label = "Season " + season.number.ToStr()
-        label = label + " (" + season.episode_count.ToStr() + " episode"
-        If season.episode_count <> 1
-            label = label + "s"
-        End If
-        label = label + ")"
-        labels.Push(label)
         m.items.Push(season)
+        rows.Push({title: "Season " + season.number.ToStr(), detail: plural(season.episode_count, "episode"), thumb: thumbURL(season)})
     End For
 
     m.statusLabel.text = ""
-    populateList(labels)
+    populateThumbGrid(rows)
 End Sub
 
 Sub processEpisodes(data As Dynamic)
@@ -311,14 +300,11 @@ Sub processEpisodes(data As Dynamic)
         label = "E" + Right("0" + ep.episode.ToStr(), 2)
         If ep.episode_title <> "" And ep.episode_title <> Invalid
             label = label + " – " + ep.episode_title
-        Else If ep.title <> "" And ep.title <> Invalid
-            label = label + " – " + ep.title
-        End If
-        If ep.duration_s <> Invalid And ep.duration_s > 0
-            label = label + " (" + formatDuration(ep.duration_s) + ")"
+        Else
+            label = label + " – " + videoTitle(ep)
         End If
         m.items.Push(ep)
-        rows.Push({title: label, detail: ep.location, thumb: thumbURL(ep)})
+        rows.Push({title: label, detail: videoDetail(ep), thumb: thumbURL(ep)})
     End For
 
     m.statusLabel.text = ""
@@ -351,17 +337,18 @@ Sub processVideos(videos As Dynamic, folders As Dynamic)
         rows.Push({title: f.name, detail: f.video_count.ToStr() + " videos  ·  " + f.location, thumb: thumbURL(f), isFolder: True})
     End For
     For Each v In videos
-        label = v.title
-        If v.duration_s <> Invalid And v.duration_s > 0
-            label = label + " (" + formatDuration(v.duration_s) + ")"
-        End If
         m.items.Push(v)
-        rows.Push({title: label, detail: v.location, thumb: thumbURL(v)})
+        rows.Push({title: videoTitle(v), detail: videoDetail(v), thumb: thumbURL(v)})
     End For
 
     m.statusLabel.text = ""
     populateThumbGrid(rows)
 End Sub
+
+Function plural(count As Integer, noun As String) As String
+    If count <> 1 Then noun = noun + "s"
+    Return count.ToStr() + " " + noun
+End Function
 
 Function thumbURL(item As Object) As String
     If item.thumbnail_url = Invalid Or item.thumbnail_url = "" Then Return ""
@@ -379,12 +366,12 @@ Sub processRecent(data As Dynamic)
     rows    = []
     m.items = []
     For Each entry In data
-        label = entry.title
+        label = videoTitle(entry)
         If entry.position_s <> Invalid And entry.position_s > 30
             label = label + " [at " + formatDuration(entry.position_s) + "]"
         End If
         m.items.Push(entry)
-        rows.Push({title: label, detail: entry.location, thumb: thumbURL(entry)})
+        rows.Push({title: label, detail: videoDetail(entry), thumb: thumbURL(entry)})
     End For
 
     m.statusLabel.text = ""
@@ -403,17 +390,18 @@ Sub populateList(labels As Object)
     m.list.visible = True
     m.thumbGrid.visible = False
     m.useThumbGrid = False
-    m.list.SetFocus(True)
+    ' A late answer must not take the remote from a view opened on top.
+    If m.top.isActive Then m.list.SetFocus(True)
 End Sub
 
-' Populate the thumbnail grid for video-item modes (episodes, videos, recent).
+' Populate the thumbnail grid, used for everything but the menu.
 ' rows – array of {title, detail, thumb, isFolder}; see videoRows() in api.brs
 Sub populateThumbGrid(rows As Object)
     m.thumbGrid.content = videoRows(rows)
     m.thumbGrid.visible = True
     m.list.visible = False
     m.useThumbGrid = True
-    m.thumbGrid.SetFocus(True)
+    If m.top.isActive Then m.thumbGrid.SetFocus(True)
 End Sub
 
 ' ── Selection handler ─────────────────────────────────────────────────────────
@@ -424,12 +412,15 @@ Sub onItemSelected()
         Return
     End If
 
-    item = m.items[idx]
-    mode = m.top.mode
+    If m.top.mode = "menu" Then handleMenuSelect(m.items[idx])
+End Sub
 
-    If mode = "menu"
-        handleMenuSelect(item)
-    Else If mode = "shows"
+' Thumbnail grid selection – opens a show, season or folder, or plays a video.
+Sub onThumbGridSelected()
+    idx = m.thumbGrid.itemSelected
+    If idx < 0 Or idx >= m.items.Count() Then Return
+    item = m.items[idx]
+    If m.top.mode = "shows"
         m.top.navAction = {
             type: "push",
             comp: "ContentList",
@@ -439,7 +430,9 @@ Sub onItemSelected()
                 serverURL: m.top.serverURL
             }
         }
-    Else If mode = "seasons"
+        Return
+    End If
+    If m.top.mode = "seasons"
         m.top.navAction = {
             type: "push",
             comp: "ContentList",
@@ -450,16 +443,8 @@ Sub onItemSelected()
                 serverURL: m.top.serverURL
             }
         }
-    Else If mode = "episodes" Or mode = "videos" Or mode = "recent"
-        m.top.navAction = {type: "play", videoData: item}
+        Return
     End If
-End Sub
-
-' Thumbnail grid selection – opens a folder or plays a video.
-Sub onThumbGridSelected()
-    idx = m.thumbGrid.itemSelected
-    If idx < 0 Or idx >= m.items.Count() Then Return
-    item = m.items[idx]
     If item.isFolder <> Invalid
         m.top.navAction = {
             type: "push",
