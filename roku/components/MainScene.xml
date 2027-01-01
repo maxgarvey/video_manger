@@ -10,7 +10,12 @@
     {type:"push",   comp:"ComponentName", params:{...}}  → push a new view
     {type:"back"}                                        → pop current view
     {type:"play",   videoData:{...}}                     → push Player
-    {type:"serverSaved", serverURL:"..."}                → save URL, go home
+    {type:"playNext", videoData:{...}, unattended:n}     → replace the Player
+    {type:"serverSaved", serverURL, serverMACs, serverID} → save, go home
+    {type:"lost"}                                        → find the PC again
+
+  A view that fires "lost" has a `notice` field, which is given the progress
+  of the search, and a `reload` field, set once the PC is back.
 -->
 <component name="MainScene" extends="Scene">
     <interface>
@@ -30,6 +35,8 @@
             color="0x141414FF" />
         <!-- Polls /roku/poll so the web UI can cast a video to the Roku -->
         <Timer id="castPollTimer" repeat="true" duration="2" />
+        <!-- Pause between searches for a PC that went away -->
+        <Timer id="reconnectTimer" duration="10" />
         <!-- Holds requests that must finish after the view that sent them closes;
              see postAsync in Player.brs -->
         <Group id="pendingPosts" visible="false" />

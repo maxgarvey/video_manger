@@ -31,8 +31,12 @@ func (s *server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if s.mdnsName != "" {
 		mdns = "http://" + s.mdnsName + ":" + s.port
 	}
+	host, _ := os.Hostname()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
+		"id":        s.libraryID(r.Context()),
+		"name":      s.libraryName(r.Context()),
+		"host":      host,
 		"port":      s.port,
 		"addresses": addrs,
 		"mdns":      mdns,

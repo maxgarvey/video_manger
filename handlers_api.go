@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -168,6 +169,94 @@ func (s *server) handleAPIGetVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, videoToAPI(v))
+}
+
+// GET /api/videos/{id}/next
+// Returns {"video": …}, the episode after this one, or null if there is none.
+func (s *server) handleAPINextEpisode(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseIDParam(w, r)
+	if !ok {
+		return
+	}
+	v, err := s.store.GetVideo(r.Context(), id)
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	var out struct {
+		Video *apiVideo `json:"video"`
+	}
+	if v.ShowName != "" {
+		episodes, err := s.store.ListVideosByShow(r.Context(), v.ShowName)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if n := nextEpisode(episodes, id); n != nil {
+			av := videoToAPI(*n)
+			out.Video = &av
+		}
+	}
+	writeJSON(w, out)
+}
+
+// nextEpisode returns the episode after id in episodes, which are in viewing
+// order, passing over other copies of the same episode.
+func nextEpisode(episodes []store.Video, id int64) *store.Video {
+	at := slices.IndexFunc(episodes, func(v store.Video) bool { return v.ID == id })
+	if at < 0 {
+		return nil
+	}
+	cur := episodes[at]
+	for i := at + 1; i < len(episodes); i++ {
+		n := &episodes[i]
+		if cur.EpisodeNumber == 0 || n.SeasonNumber != cur.SeasonNumber || n.EpisodeNumber != cur.EpisodeNumber {
+			return n
+		}
+	}
+	return nil
+}
+
+// GET /api/home
+// The shelves beside the Roku's menu; empty ones are left out.
+func (s *server) handleAPIHome(w http.ResponseWriter, r *http.Request) {
+	type homeVideo struct {
+		apiVideo
+		Percent int    `json:"percent"` // how far in, 0 when not part-way
+		Detail  string `json:"detail"`  // e.g. "51 min left"
+	}
+	type shelf struct {
+		Name   string      `json:"name"`
+		Videos []homeVideo `json:"videos"`
+	}
+	watched, err := s.store.ListRecentlyWatched(r.Context(), 100)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	added, err := s.store.ListRecentlyAdded(r.Context(), shelfSize)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	resume, fresh := shelf{Name: "Continue Watching"}, shelf{Name: "Recently Added"}
+	for _, wv := range watched {
+		if partWatched(wv.Position, wv.DurationS) && len(resume.Videos) < shelfSize {
+			hv := homeVideo{apiVideo: videoToAPI(wv.Video)}
+			hv.Percent, hv.Detail = howFar(wv.Position, wv.DurationS)
+			resume.Videos = append(resume.Videos, hv)
+		}
+	}
+	for _, v := range added {
+		fresh.Videos = append(fresh.Videos, homeVideo{apiVideo: videoToAPI(v)})
+	}
+	shelves := []shelf{}
+	for _, sh := range []shelf{resume, fresh} {
+		if len(sh.Videos) > 0 {
+			shelves = append(shelves, sh)
+		}
+	}
+	writeJSON(w, map[string]any{"shelves": shelves})
 }
 
 // GET /api/random

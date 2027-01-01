@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  HomeCard.xml
+  A video on one of the shelves beside the main menu: picture, how far it has
+  been watched, title and time left. RowList sets the first four fields.
+-->
+<component name="HomeCard" extends="Group">
+    <interface>
+        <field id="itemContent"     type="node"    onChange="onContentSet" />
+        <field id="focusPercent"    type="float"   value="0.0"   onChange="onFocusChange" />
+        <field id="rowHasFocus"     type="boolean" value="false" onChange="onFocusChange" />
+        <field id="rowListHasFocus" type="boolean" value="false" onChange="onFocusChange" />
+    </interface>
+
+    <script type="text/brightscript" uri="pkg:/components/HomeCard.brs" />
+
+    <children>
+        <Rectangle id="focusBg" width="290" height="240" color="0x00000000" />
+        <Rectangle translation="[6, 6]" width="278" height="156" color="0x242424FF" />
+        <Poster id="thumb" translation="[6, 6]" width="278" height="156" loadDisplayMode="scaleToFit" />
+        <Rectangle id="barBg" translation="[6, 156]" width="278" height="6" color="0x000000B0" visible="false" />
+        <Rectangle id="bar" translation="[6, 156]" width="0" height="6" color="0xF5BE4DFF" />
+        <Label id="titleLbl" translation="[12, 168]" width="266" color="0xCCCCCCFF"
+            font="font:SmallestSystemFont" text="" />
+        <Label id="detailLbl" translation="[12, 202]" width="266" color="0x999999FF"
+            font="font:SmallestSystemFont" text="" />
+    </children>
+</component>

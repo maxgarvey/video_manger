@@ -14,6 +14,9 @@
     <interface>
         <field id="serverURL" type="string"     value="" />
         <field id="navAction" type="assocarray" alwaysNotify="true" />
+        <!-- See "lost" in MainScene.xml -->
+        <field id="notice"    type="string"     alwaysNotify="true" onChange="onNotice" />
+        <field id="reload"    type="boolean"    alwaysNotify="true" onChange="onReload" />
         <field id="isActive"  type="boolean"    value="false" onChange="onActivated" />
     </interface>
 

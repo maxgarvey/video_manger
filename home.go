@@ -54,10 +54,7 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request) {
 		c := newHomeCard(wv.Video)
 		c.InHistory = true
 		if partWatched(wv.Position, wv.DurationS) {
-			if wv.DurationS > 0 {
-				c.Percent = max(1, int(100*wv.Position/wv.DurationS))
-				c.Detail = timeLeft(wv.DurationS - wv.Position)
-			}
+			c.Percent, c.Detail = howFar(wv.Position, wv.DurationS)
 			resume = append(resume, c)
 		} else {
 			c.Detail = reltime(wv.WatchedAt)
@@ -103,6 +100,14 @@ func displayTitle(v store.Video) string {
 
 func partWatched(position, duration float64) bool {
 	return position >= resumeAfterS && (duration <= 0 || position < duration*finishedAtShare)
+}
+
+// howFar describes a part-watched video; zero values if its length is unknown.
+func howFar(position, duration float64) (percent int, left string) {
+	if duration <= 0 {
+		return 0, ""
+	}
+	return max(1, int(100*position/duration)), timeLeft(duration - position)
 }
 
 func timeLeft(seconds float64) string {

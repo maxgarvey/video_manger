@@ -15,7 +15,12 @@ Sub init()
     m.stack = []
     m.serverURL = ""
     m.serverMACs = ""
+    m.serverID   = ""
     m.castPollTask = Invalid
+    m.finder = Invalid
+    m.reconnectQuiet = False
+    m.reconnectTimer = m.top.FindNode("reconnectTimer")
+    m.reconnectTimer.ObserveField("fire", "onReconnectTimer")
 
     ' Attempt to load a previously-saved server URL from persistent storage.
     section = CreateObject("roRegistrySection", m.REGISTRY_SECTION)
@@ -23,6 +28,7 @@ Sub init()
         m.serverURL = section.Read(m.REGISTRY_KEY_URL)
     End If
     If section.Exists("serverMACs") Then m.serverMACs = section.Read("serverMACs")
+    If section.Exists("serverID") Then m.serverID = section.Read("serverID")
 
     ' Hook the cast-poll timer (declared in MainScene.xml).
     m.castPollTimer = m.top.FindNode("castPollTimer")
@@ -87,17 +93,26 @@ Sub onCastPollResult()
     video = ParseJSON(raw)
     If video = Invalid Then Return
     Print "MainScene: cast received video id="; video.id; " title="; video.title
-    ' If we're already in the Player, pop it first so the new video takes over.
-    If m.stack.Count() > 0
-        top = m.stack[m.stack.Count() - 1]
-        If top.subtype() = "Player"
-            top.closing = True    ' saves its position
-            popView()
-        End If
+    If m.stack.Count() > 0 And m.stack[m.stack.Count() - 1].subtype() = "Player"
+        replacePlayer(video, 0)
+        Return
     End If
     pushView("Player", {
         videoData: video
         serverURL: m.serverURL
+    })
+End Sub
+
+' Plays another video instead of the one on screen. Back then leads to where the
+' first one was started.
+Sub replacePlayer(video As Object, unattended As Integer)
+    old = m.stack.Pop()
+    old.closing = True    ' saves its position
+    m.top.RemoveChild(old)
+    pushView("Player", {
+        videoData: video
+        serverURL: m.serverURL
+        unattended: unattended
     })
 End Sub
 
@@ -114,6 +129,7 @@ End Sub
 ' scene so it becomes visible.
 ' ---------------------------------------------------------------------------
 Sub pushView(compName, params)
+    stopReconnect()
     node = CreateObject("roSGNode", compName)
     If node = Invalid
         Print "MainScene: could not create component "; compName
@@ -126,6 +142,7 @@ Sub pushView(compName, params)
         node.serverURL = m.serverURL
     End If
     If node.HasField("serverMACs") Then node.serverMACs = m.serverMACs
+    If node.HasField("serverID") Then node.serverID = m.serverID
 
     ' Apply caller-supplied field values (e.g. mode, showName, …).
     If params <> Invalid
@@ -173,6 +190,7 @@ Sub popView()
     If m.stack.Count() = 0
         Return
     End If
+    stopReconnect()
 
     ' Detach the current top view.
     topNode = m.stack.Pop()
@@ -245,27 +263,21 @@ Sub onNavAction()
             serverURL: m.serverURL
         })
 
+    Else If actionType = "playNext"
+        replacePlayer(action.videoData, action.unattended)
+
+    Else If actionType = "lost"
+        startReconnect(False)
+
     Else If actionType = "serverSaved"
-        newURL = action.serverURL
-        If newURL = Invalid Or newURL = ""
+        If action.serverURL = Invalid Or action.serverURL = ""
             Print "MainScene: serverSaved action has empty URL"
             Return
         End If
-
-        ' Persist the URL to the registry.
-        m.serverURL = newURL
-        section = CreateObject("roRegistrySection", m.REGISTRY_SECTION)
-        section.Write(m.REGISTRY_KEY_URL, m.serverURL)
-        ' Hardware addresses let us wake the PC next time it is asleep.
-        macs = action.serverMACs
-        If macs <> Invalid And macs <> ""
-            m.serverMACs = macs
-            section.Write("serverMACs", macs)
-        End If
-        section.Flush()
+        stopReconnect()
+        saveServer(action.serverURL, action.serverMACs, action.serverID)
 
         ' Replace the entire stack with the main menu.
-        ' Pop ServerSetup (and anything else that might be there).
         While m.stack.Count() > 0
             old = m.stack.Pop()
             m.top.RemoveChild(old)
@@ -277,4 +289,80 @@ Sub onNavAction()
         })
         startCastPolling()
     End If
+End Sub
+
+' Remembers the server across launches. The hardware addresses let us wake the
+' PC, and the id tells its library from others that may answer there.
+Sub saveServer(url As String, macs As String, id As String)
+    m.serverURL  = url
+    m.serverMACs = macs
+    m.serverID   = id
+    section = CreateObject("roRegistrySection", m.REGISTRY_SECTION)
+    section.Write(m.REGISTRY_KEY_URL, url)
+    section.Write("serverMACs", macs)
+    section.Write("serverID", id)
+    section.Flush()
+End Sub
+
+' ── Reconnecting ──────────────────────────────────────────────────────────────
+'
+' The views stay as they are meanwhile, so the viewer keeps their place.
+
+' quiet – search without waking the PC or reporting progress
+Sub startReconnect(quiet As Boolean)
+    stopReconnect()
+    m.reconnectQuiet = quiet
+    m.finder = CreateObject("roSGNode", "DiscoveryTask")
+    m.finder.savedURL = m.serverURL
+    m.finder.savedID  = m.serverID
+    If Not quiet Then m.finder.savedMACs = m.serverMACs
+    m.finder.ObserveField("status", "onFinderStatus")
+    m.finder.ObserveField("url",    "onFinderFound")
+    m.finder.ObserveField("failed", "onFinderFailed")
+    m.finder.control = "RUN"
+End Sub
+
+Sub stopReconnect()
+    m.reconnectTimer.control = "stop"
+    If m.finder = Invalid Then Return
+    m.finder.UnobserveField("status")
+    m.finder.UnobserveField("url")
+    m.finder.UnobserveField("failed")
+    m.finder.control = "STOP"
+    m.finder = Invalid
+End Sub
+
+Sub onFinderStatus()
+    If m.finder <> Invalid And Not m.reconnectQuiet Then notify(m.finder.status)
+End Sub
+
+Sub onFinderFound()
+    If m.finder = Invalid Then Return
+    url  = m.finder.url
+    macs = m.finder.macs
+    id   = m.finder.serverID
+    stopReconnect()
+    saveServer(url, macs, id)
+    For Each view In m.stack
+        If view.HasField("serverURL") And view.serverURL <> url Then view.serverURL = url
+    End For
+    If m.stack.Count() = 0 Then Return
+    top = m.stack[m.stack.Count() - 1]
+    If top.HasField("reload") Then top.reload = True
+End Sub
+
+Sub onFinderFailed()
+    stopReconnect()
+    notify("Can't find your PC. Check that it's on and that Video Manger is running. Still looking…")
+    m.reconnectTimer.control = "start"
+End Sub
+
+Sub onReconnectTimer()
+    startReconnect(True)
+End Sub
+
+Sub notify(text As String)
+    If m.stack.Count() = 0 Then Return
+    top = m.stack[m.stack.Count() - 1]
+    If top.HasField("notice") Then top.notice = text
 End Sub

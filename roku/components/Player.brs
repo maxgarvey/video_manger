@@ -5,7 +5,7 @@
 '   2.  requestPlayback() asks the server how to play it; onPlaybackPlan() starts.
 '   3.  The progress timer fires every 10 s to POST the current position.
 '   4.  When playback finishes (state = "finished"), we POST /watched, which
-'       also resets progress, then fire navAction back.
+'       also resets progress, then play the next episode or go back.
 '   5.  If the user presses Back, we stop playback, POST the current position,
 '       and fire navAction back.
 '
@@ -13,13 +13,16 @@
 '   Up          – toggle the info/rating overlay
 '   Down        – dismiss the overlay; hidden: start over, while that is offered
 '   Left/Right  – overlay visible: move between Like, Fav and Subtitles;
-'                 hidden: seek −10 s / +30 s
-'   OK          – overlay visible: use the selected button; hidden: pause/play
+'                 hidden: seek −10 s / +30 s; presses add up, holding speeds up
+'   OK          – overlay visible: use the selected button; hidden: pause/play,
+'                 or jump there now while seeking, or play the next episode
 '   Play        – pause/play (always)
 '   Fwd / Rev   – seek ±30 s / ±10 s (always)
 '   Replay      – seek −20 s (always)
-'   *           – next subtitle track / off
-'   Back        – stop, save progress, navAction back
+'   *           – next subtitle track / off; autoplay on/off while the next
+'                 episode is offered
+'   Back        – call off a seek or the next episode; otherwise stop, save
+'                 progress, navAction back
 '   OK and Play try again while an error is shown.
 '
 ' All HTTP calls use HttpTask so they run on a background thread and never
@@ -29,6 +32,18 @@ Sub init()
     m.video         = m.top.FindNode("video")
     m.progressTimer = m.top.FindNode("progressTimer")
     m.overlayTimer  = m.top.FindNode("overlayTimer")
+    m.tickTimer     = m.top.FindNode("tickTimer")
+    m.holdTimer     = m.top.FindNode("holdTimer")
+    m.commitTimer   = m.top.FindNode("commitTimer")
+    m.seekBox       = m.top.FindNode("seekBox")
+    m.seekTime      = m.top.FindNode("seekTime")
+    m.seekNow       = m.top.FindNode("seekNow")
+    m.seekMark      = m.top.FindNode("seekMark")
+    m.nextCard      = m.top.FindNode("nextCard")
+    m.nextThumb     = m.top.FindNode("nextThumb")
+    m.nextWhen      = m.top.FindNode("nextWhen")
+    m.nextTitle     = m.top.FindNode("nextTitle")
+    m.nextHint      = m.top.FindNode("nextHint")
 
     ' ── Colours for the rating buttons ──────────────────────────────────────
     ' Normal (unfocused, not active)
@@ -80,6 +95,21 @@ Sub init()
     m.canRetry      = False  ' an error is shown that OK can retry
     m.resumed       = False  ' part-way start not yet announced
     m.offerRestart  = False  ' just announced; Down starts over
+    m.lost          = False  ' the PC didn't answer; try again when it's back
+    m.rechecked     = False  ' asked the PC again since playback last failed
+    m.lastPosition  = 0      ' the video's own position is 0 after a failure
+
+    m.seekTarget    = -1     ' where a seek being made will land, -1 = none
+    m.seekDelta     = 0
+    m.seekRepeats   = 0
+    m.heldKey       = ""
+    m.sought        = -1     ' last seek, until playback has caught up with it
+
+    m.upNext        = Invalid
+    m.upNextTask    = Invalid
+    m.nextDismissed = False
+    m.askNext       = False  ' ended, waiting to hear if anyone is still there
+    m.STILL_WATCHING_AFTER = 3
     m.captionMode   = m.video.globalCaptionMode    ' restored on exit
 
     m.subBtnBg      = m.top.FindNode("subBtnBg")
@@ -94,6 +124,9 @@ Sub init()
     m.video.ObserveField("state", "onVideoState")
     m.progressTimer.ObserveField("fire", "onProgressTimer")
     m.overlayTimer.ObserveField("fire", "onOverlayTimer")
+    m.tickTimer.ObserveField("fire", "onTick")
+    m.holdTimer.ObserveField("fire", "onHoldTimer")
+    m.commitTimer.ObserveField("fire", "commitSeek")
 End Sub
 
 ' Called by MainScene after AppendChild.
@@ -144,6 +177,7 @@ Sub requestPlayback()
     If m.forceConvert Then url = url + "&force=hls"
     m.planTask = CreateObject("roSGNode", "HttpTask")
     m.planTask.url = url
+    m.planTask.timeout = 30    ' a disk may have to spin up
     m.planTask.ObserveField("result", "onPlaybackPlan")
     m.planTask.ObserveField("errMsg", "onPlaybackPlanError")
     m.planTask.control = "RUN"
@@ -164,7 +198,22 @@ Function deviceCaps() As String
 End Function
 
 Sub onPlaybackPlanError()
-    showRetry("Can't reach your PC.")
+    m.forceConvert = False    ' the connection may have been all that was wrong
+    If m.planTask.reached
+        showRetry("Something went wrong on your PC.")
+        Return
+    End If
+    showRetry("Can't reach your PC. Reconnecting…")
+    m.lost = True
+    m.top.navAction = {type: "lost"}
+End Sub
+
+Sub onNotice()
+    If m.lost Then showRetry(m.top.notice)
+End Sub
+
+Sub onReload()
+    If m.lost Then retry()
 End Sub
 
 Sub onPlaybackPlan()
@@ -216,11 +265,13 @@ Sub onPlaybackPlan()
     applyTextSubtitle()
     updateRatingVisual()
     m.progressTimer.control = "start"
+    m.tickTimer.control = "start"
+    fetchUpNext()
 End Sub
 
 ' Restart the stream from where the viewer is now.
 Sub reloadAtCurrentPosition()
-    If m.started And m.video.position <> Invalid Then m.startPos = m.video.position
+    notePosition()
     m.progressTimer.control = "stop"
     m.reloading = True
     m.video.control = "stop"
@@ -303,6 +354,9 @@ Sub showRetry(text As String)
 End Sub
 
 Sub retry()
+    m.lost = False
+    m.rechecked = False
+    m.serverURL = m.top.serverURL    ' it may have been found elsewhere
     showMessage("Loading…")
     requestPlayback()
 End Sub
@@ -385,6 +439,8 @@ End Sub
 ' ── Overlay: show / hide / update ─────────────────────────────────────────────
 
 Sub showOverlay()
+    endSeek()
+    m.nextCard.visible = False
     updateOverlayPosition()
     updateRatingVisual()
     m.infoOverlay.visible = True
@@ -491,7 +547,20 @@ End Sub
 
 Sub onProgressTimer()
     saveProgress()
+    m.rechecked = False    ' it has been playing since
+End Sub
+
+Sub onTick()
+    If m.video.position <> Invalid And m.video.position > 0 Then m.lastPosition = m.video.position
     If m.overlayVisible Then updateOverlayPosition()
+    updateNextCard()
+End Sub
+
+' Makes the next stream start where this one got to.
+Sub notePosition()
+    If Not m.started Then Return
+    If m.video.position <> Invalid And m.video.position > 0 Then m.lastPosition = m.video.position
+    If m.lastPosition > 0 Then m.startPos = m.lastPosition
 End Sub
 
 Sub saveProgress()
@@ -521,6 +590,8 @@ End Sub
 
 Sub closePlayer()
     m.progressTimer.control = "stop"
+    m.tickTimer.control = "stop"
+    endSeek()
     saveProgress()    ' before stopping, which can reset the position
     m.reloading = True    ' ignore state changes from here on
     m.video.control = "stop"
@@ -540,6 +611,7 @@ Sub onVideoState()
 
     If state = "playing"
         m.started = True
+        m.sought = -1
         hideMessage()
         If m.resumed
             m.resumed = False
@@ -550,26 +622,33 @@ Sub onVideoState()
 
     If state = "finished"
         m.progressTimer.control = "stop"
+        m.tickTimer.control = "stop"
+        endSeek()
         hideOverlay()
         m.video.globalCaptionMode = m.captionMode
-        If m.videoID <> Invalid And m.serverURL <> ""
-            postAsync(m.serverURL + "/videos/" + m.videoID.ToStr() + "/watched", "")
-        End If
-        m.top.navAction = {type: "back"}
+        markWatched()
+        onEpisodeEnd()
 
     Else If state = "error"
         Print "Player: error id="; m.videoID.ToStr(); " code="; m.video.errorCode; " "; m.video.errorMsg
         m.progressTimer.control = "stop"
+        m.tickTimer.control = "stop"
+        endSeek()
         hideOverlay()
+        m.nextCard.visible = False
+        notePosition()
         If m.mode = "direct" And Not m.forceConvert
             ' The Roku couldn't handle the original after all; convert it.
             m.forceConvert = True
-            If m.started Then m.startPos = m.video.position
             showMessage("Converting this video for your TV…")
+            requestPlayback()
+        Else If Not m.rechecked
+            ' The PC may have gone away; asking it again finds out.
+            m.rechecked = True
+            showMessage("Loading…")
             requestPlayback()
         Else
             saveProgress()
-            If m.started And m.video.position > 0 Then m.startPos = m.video.position
             showRetry("This video couldn't be played.")
         End If
     End If
@@ -578,23 +657,53 @@ End Sub
 ' ── Key handling ─────────────────────────────────────────────────────────────
 
 Function onKeyEvent(key As String, press As Boolean) As Boolean
-    If Not press Then Return False
+    If Not press
+        If key = m.heldKey Then releaseSeek()
+        Return False
+    End If
+    m.top.unattended = 0
 
-    ' Back always exits the player.
+    ' Back calls off a seek or the next episode; otherwise it exits the player.
     If key = "back"
+        If m.seekTarget >= 0
+            endSeek()
+            Return True
+        End If
+        If m.nextCard.visible
+            m.nextDismissed = True
+            m.nextCard.visible = False
+            Return True
+        End If
         closePlayer()
         m.top.navAction = {type: "back"}
         Return True
     End If
 
-    If m.canRetry And (key = "OK" Or key = "play")
-        retry()
-        Return True
+    If key = "OK" Or key = "play"
+        If m.askNext
+            playUpNext(0)
+            Return True
+        Else If m.canRetry
+            retry()
+            Return True
+        Else If m.seekTarget >= 0
+            commitSeek()
+            Return True
+        Else If key = "OK" And m.nextCard.visible
+            markWatched()
+            playUpNext(0)
+            Return True
+        End If
     End If
 
     ' * button: switch subtitles without opening the overlay.
     If key = "options"
-        cycleSubtitle()
+        If m.nextCard.visible
+            setAutoplay(Not autoplay())
+            updateNextCard()
+        Else
+            cycleSubtitle()
+        End If
         Return True
     End If
 
@@ -613,7 +722,7 @@ Function onKeyEvent(key As String, press As Boolean) As Boolean
         If m.overlayVisible
             hideOverlay()
         Else If m.offerRestart
-            m.video.seek = 0
+            seekTo(0)
             showToast("Starting from the beginning")
         End If
         Return True
@@ -626,7 +735,7 @@ Function onKeyEvent(key As String, press As Boolean) As Boolean
             updateRatingVisual()
             resetOverlayTimer()
         Else
-            seekBy(-10)
+            startSeek(key, -10)
         End If
         Return True
     End If
@@ -637,7 +746,7 @@ Function onKeyEvent(key As String, press As Boolean) As Boolean
             updateRatingVisual()
             resetOverlayTimer()
         Else
-            seekBy(30)
+            startSeek(key, 30)
         End If
         Return True
     End If
@@ -667,15 +776,18 @@ Function onKeyEvent(key As String, press As Boolean) As Boolean
 
     ' Fast-forward / Rewind dedicated buttons.
     If key = "fwd"
-        seekBy(30)
+        startSeek(key, 30)
         Return True
     End If
     If key = "rev"
-        seekBy(-10)
+        startSeek(key, -10)
         Return True
     End If
     If key = "replay"
-        seekBy(-20)
+        If m.started
+            endSeek()
+            seekTo(seekableTime(currentTime() - 20))
+        End If
         Return True
     End If
 
@@ -690,13 +802,169 @@ Sub togglePlayPause()
     End If
 End Sub
 
-Sub seekBy(deltaSecs As Integer)
+' ── Seeking ───────────────────────────────────────────────────────────────────
+'
+' Presses move a target shown on screen. The video jumps there once, shortly
+' after the last one, because each jump can mean converting from a new place.
+
+Sub startSeek(key As String, delta As Integer)
+    If Not m.started Or m.askNext Or m.messageBox.visible Then Return
+    hideOverlay()
+    m.nextCard.visible = False
+    m.commitTimer.control = "stop"
+    m.heldKey     = key
+    m.seekDelta   = delta
+    m.seekRepeats = 0
+    moveTarget(delta)
+    m.holdTimer.control = "start"
+End Sub
+
+Sub onHoldTimer()
+    m.seekRepeats = m.seekRepeats + 1
+    delta = m.seekDelta
+    If m.seekRepeats > 24
+        delta = delta * 6
+    Else If m.seekRepeats > 8
+        delta = delta * 3
+    End If
+    moveTarget(delta)
+End Sub
+
+Sub releaseSeek()
+    m.heldKey = ""
+    m.holdTimer.control = "stop"
+    If m.seekTarget >= 0 Then m.commitTimer.control = "start"
+End Sub
+
+Sub moveTarget(delta As Integer)
+    origin = m.seekTarget
+    If origin < 0 Then origin = currentTime()
+    m.seekTarget = seekableTime(origin + delta)
+
+    m.seekTime.text = formatDuration(m.seekTarget)
+    duration = m.video.duration
+    If duration <> Invalid And duration > 0
+        m.seekTime.text = m.seekTime.text + "  /  " + formatDuration(duration)
+        m.seekMark.translation = [90 + Int(1734 * m.seekTarget / duration), 102]
+        m.seekNow.width = Int(1740 * seekableTime(currentTime()) / duration)
+    End If
+    m.seekBox.visible = True
+End Sub
+
+Sub commitSeek()
+    target = m.seekTarget
+    endSeek()
+    If target >= 0 Then seekTo(target)
+End Sub
+
+Sub endSeek()
+    m.holdTimer.control = "stop"
+    m.commitTimer.control = "stop"
+    m.heldKey = ""
+    m.seekTarget = -1
+    m.seekBox.visible = False
+End Sub
+
+Sub seekTo(seconds As Float)
+    m.sought = seconds
+    m.video.seek = seconds
+End Sub
+
+' The position, or where the video is on its way to.
+Function currentTime() As Float
+    If m.sought >= 0 And m.video.state = "buffering" Then Return m.sought
+    If m.video.position = Invalid Then Return 0
+    Return m.video.position
+End Function
+
+' Keeps a time within the video, short of the very end.
+Function seekableTime(seconds As Float) As Float
+    duration = m.video.duration
+    If duration <> Invalid And duration > 10 And seconds > duration - 5 Then seconds = duration - 5
+    If seconds < 0 Then seconds = 0
+    Return seconds
+End Function
+
+' ── The next episode ──────────────────────────────────────────────────────────
+
+Sub fetchUpNext()
+    If m.upNextTask <> Invalid Then Return
+    If m.top.videoData.show = Invalid Or m.top.videoData.show = "" Then Return
+    m.upNextTask = CreateObject("roSGNode", "HttpTask")
+    m.upNextTask.url = m.serverURL + "/api/videos/" + m.videoID.ToStr() + "/next"
+    m.upNextTask.ObserveField("result", "onUpNext")
+    m.upNextTask.control = "RUN"
+End Sub
+
+Sub onUpNext()
+    answer = ParseJSON(m.upNextTask.result)
+    If Type(answer) <> "roAssociativeArray" Or answer.video = Invalid Then Return
+    m.upNext = answer.video
+    m.nextTitle.text = upNextName()
+    If m.upNext.thumbnail_url <> Invalid Then m.nextThumb.uri = m.serverURL + m.upNext.thumbnail_url
+End Sub
+
+Function upNextName() As String
+    name = m.upNext.episode_title
+    If name = Invalid Or name = "" Then name = videoTitle(m.upNext)
+    If m.upNext.episode <> Invalid And m.upNext.episode > 0 Then name = "E" + m.upNext.episode.ToStr() + "  " + name
+    Return name
+End Function
+
+' Shown for the last 30 seconds.
+Sub updateNextCard()
+    If m.upNext = Invalid Or m.nextDismissed Or m.seekTarget >= 0 Or m.overlayVisible Or Not m.started Then Return
+    duration = m.video.duration
     position = m.video.position
-    If position = Invalid Then Return
-    target = position + deltaSecs
-    If target < 0 Then target = 0
-    m.video.seek = target
-    If m.overlayVisible Then updateOverlayPosition()
+    If duration = Invalid Or position = Invalid Or duration < 120 Or position < duration - 30
+        m.nextCard.visible = False
+        Return
+    End If
+    If autoplay()
+        remaining = Int(duration - position)
+        If remaining < 0 Then remaining = 0
+        m.nextWhen.text = "Up next in " + remaining.ToStr() + " s"
+        m.nextHint.text = "OK  play now    BACK  cancel    *  turn autoplay off"
+    Else
+        m.nextWhen.text = "Up next"
+        m.nextHint.text = "OK  play now    BACK  hide    *  turn autoplay on"
+    End If
+    m.nextCard.visible = True
+End Sub
+
+Sub onEpisodeEnd()
+    m.nextCard.visible = False
+    If m.upNext = Invalid Or m.nextDismissed Or Not autoplay()
+        m.top.navAction = {type: "back"}
+    Else If m.top.unattended >= m.STILL_WATCHING_AFTER
+        showMessage("Still watching?" + Chr(10) + "Press OK to play " + upNextName() + ", or Back to leave.")
+        m.askNext = True
+    Else
+        playUpNext(m.top.unattended + 1)
+    End If
+End Sub
+
+Sub playUpNext(unattended As Integer)
+    m.started = False    ' this one is done; don't save a position for it
+    m.top.navAction = {type: "playNext", videoData: m.upNext, unattended: unattended}
+End Sub
+
+Sub markWatched()
+    If m.videoID = Invalid Or m.serverURL = "" Then Return
+    postAsync(m.serverURL + "/videos/" + m.videoID.ToStr() + "/watched", "")
+End Sub
+
+Function autoplay() As Boolean
+    section = CreateObject("roRegistrySection", "VideoManger")
+    Return Not section.Exists("autoplay") Or section.Read("autoplay") <> "off"
+End Function
+
+Sub setAutoplay(enabled As Boolean)
+    section = CreateObject("roRegistrySection", "VideoManger")
+    value = "off"
+    If enabled Then value = "on"
+    section.Write("autoplay", value)
+    section.Flush()
 End Sub
 
 Sub resetOverlayTimer()

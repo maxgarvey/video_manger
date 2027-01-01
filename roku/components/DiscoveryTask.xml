@@ -1,19 +1,28 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
   DiscoveryTask.xml
-  Finds the Video Manger PC: tries the saved address, then asks the whole
-  network, then sends a wake-up packet and keeps trying for a while.
+  Finds Video Manger servers. Modes:
+    connect – the saved one: tries its address, then asks the whole network,
+              then sends a wake-up packet and keeps trying for a while
+    list    – all of them, for the viewer to choose from
+    check   – only whether savedURL is one
 
-  Set savedURL / savedMACs, observe url and failed, then control="RUN".
+  Observe url (one was settled on), servers (a choice is needed) and failed.
 -->
 <component name="DiscoveryTask" extends="Task">
     <interface>
         <field id="savedURL"  type="string" value="" />
         <field id="savedMACs" type="string" value="" />
+        <field id="savedID"   type="string" value="" />
+        <field id="mode"      type="string" value="connect" />
+        <!-- connect: offer other servers when the saved one can't be found -->
+        <field id="offerOthers" type="boolean" value="false" />
 
         <field id="status" type="string"  value="" />
         <field id="macs"   type="string"  value="" />
+        <field id="serverID" type="string" value="" />
         <field id="url"    type="string"  value="" />
+        <field id="servers" type="array" />  <!-- of {url, macs, id, name, host} -->
         <field id="failed" type="boolean" value="false" />
     </interface>
     <script type="text/brightscript" uri="pkg:/components/DiscoveryTask.brs" />

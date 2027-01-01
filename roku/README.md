@@ -62,24 +62,19 @@ follow the on-screen setup prompt.
 
 ---
 
-## First-Run: Setting the Server URL
+## Finding the Server
 
-The first time the channel launches it will show a keyboard dialog asking for
-the server URL.  Enter the full base URL of your Video Manger server, e.g.:
+The channel looks for servers on the network by itself. With several running, it
+lists them by library; **Switch Server** in the menu shows that list again. They
+can run on one computer: each answers on its own UDP port, 8089 to 8098, as long
+as Roku support is on.
 
-```
-http://192.168.1.100:8080
-```
+If nothing is found, press `*` to type an address, e.g. `192.168.1.100:8080`. It
+is only saved once a server has answered there. Use the numeric IP address, as
+Roku devices do not resolve `video-manger.local`.
 
-Tips:
-- Include the port number.
-- Do **not** add a trailing slash.
-- The URL is saved to the Roku registry and persists across channel restarts.
-- To change it later, clear the channel's registry by uninstalling and
-  reinstalling, or add a "Change Server" option to the menu (future work).
-
-The server registers itself via mDNS as `video-manger.local`, but Roku devices
-do not resolve mDNS names — use the numeric IP address instead.
+When the PC goes away, the channel wakes it if it can, keeps looking, and carries
+on from the same screen.
 
 ---
 
@@ -91,7 +86,11 @@ do not resolve mDNS names — use the numeric IP address instead.
 | Go back | Back |
 | Scroll list | Up / Down |
 | Play/pause | Play |
-| Seek | Rewind / Fast-forward |
+| Seek | Left / Right or Rewind / Fast-forward; presses add up, hold to go faster |
+| Jump there now, or call it off | OK, or Back |
+| Play the next episode, or don't | OK, or Back, in the last 30 seconds |
+| Turn autoplay of the next episode off or on | * while it is offered |
+| Continue Watching, Recently Added | Right from the main menu |
 | Go back 20 seconds | Instant Replay |
 | Start over, just after resuming | Down |
 | Try again after an error | OK |
@@ -117,7 +116,7 @@ roku/
     ├── MainScene.xml / .brs        Root scene, navigation stack manager
     ├── ContentList.xml / .brs      Reusable list view (menu/shows/seasons/episodes/videos/recent)
     ├── Player.xml / .brs           Video playback + progress saving
-    └── ServerSetup.xml / .brs      First-run URL entry keyboard dialog
+    └── ServerSetup.xml / .brs      Typing a server's address
 ```
 
 ---
@@ -133,6 +132,8 @@ roku/
 | `GET /api/shows/{show}/seasons` | ContentList (seasons mode) |
 | `GET /api/shows/{show}/seasons/{season}/episodes` | ContentList (episodes mode) |
 | `GET /api/recently-watched` | ContentList (recent mode) |
+| `GET /api/home` | ContentList (shelves beside the menu) |
+| `GET /api/videos/{id}/next` | Player (next episode) |
 | `GET /video/{id}` | Player (video stream) |
 | `GET /videos/{id}/thumbnail` | Player (poster art) |
 | `POST /videos/{id}/progress` | Player (every 10 s + on back) |
@@ -159,5 +160,4 @@ roku/
 
 **Resume position not saving**
 - Check that the server is reachable for POST requests (same URL as GET).
-- The server must not be running with password protection unless you add
-  session cookie support to the Roku channel.
+- With a password set on the server, Roku support must be on in Settings.

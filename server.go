@@ -78,6 +78,8 @@ type server struct {
 
 	rokuUpdate rokuUpdate // see roku_update.go
 
+	libraryIDMu sync.Mutex // held while libraryID creates the id
+
 	// Playback
 	hls        *hls.Manager // nil when conversion is unavailable
 	media      mediaCache
@@ -356,6 +358,8 @@ func (s *server) routes() http.Handler {
 		r.Get("/api/videos", s.handleAPIListVideos)
 		r.Get("/api/videos/{id}", s.handleAPIGetVideo)
 		r.Get("/api/videos/{id}/playback", s.handleAPIPlayback)
+		r.Get("/api/videos/{id}/next", s.handleAPINextEpisode)
+		r.Get("/api/home", s.handleAPIHome)
 		r.Get("/api/browse", s.handleAPIBrowse)
 		r.Get("/api/random", s.handleAPIRandom)
 		r.Get("/api/shows", s.handleAPIListShows)

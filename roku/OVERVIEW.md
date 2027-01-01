@@ -16,7 +16,7 @@ roku/
 │   └── api.brs               ← HTTP/JSON helpers shared by all components
 ├── components/               ← SceneGraph XML + BrightScript component files
 │   ├── MainScene.xml/.brs    ← Root scene; owns the navigation stack, routes navAction
-│   ├── ServerSetup.xml/.brs  ← First-run server URL entry (persisted in the registry)
+│   ├── ServerSetup.xml/.brs  ← Typing a server's address, checked before it is saved
 │   ├── ContentList.xml/.brs  ← Browse screen: shows → seasons → episodes (thumbnail grid)
 │   ├── Search.xml/.brs       ← Live search-as-you-type (500 ms debounce)
 │   ├── Player.xml/.brs       ← Video playback + 10 s progress POSTs + info overlay
@@ -33,7 +33,7 @@ The channel uses the **Roku SceneGraph** framework (XML component trees + Bright
 
 ```
 MainScene (owns m.stack — array of pushed component nodes)
-    ├── ServerSetup       ← first run: enter server URL (saved to registry)
+    ├── ServerSetup       ← typing an address (from Connect, `*`)
     ├── ContentList       ← /api/shows → seasons → episodes (one component, three modes)
     ├── Search            ← /api/videos?q=…
     └── Player            ← native Video node + progress reporting
@@ -41,7 +41,7 @@ MainScene (owns m.stack — array of pushed component nodes)
 
 ### Data Flow: Browse
 
-1. `MainScene` initializes; if no server URL is stored in the registry it pushes `ServerSetup`, otherwise `ContentList`
+1. `MainScene` pushes `Connect`, which finds the saved server (or lists several) and then opens `ContentList`
 2. `ContentList` fetches `/api/shows` via `HttpTask` (background Task thread) → renders thumbnail grid
 3. Selecting a show/season re-fetches into the same `ContentList` (mode switch), drilling down to episodes
 4. Selecting an episode fires `navAction` → `MainScene` pushes `Player` with the video data
@@ -87,7 +87,10 @@ All requests include `Accept-Encoding: gzip` and `Accept: application/json`. Bot
 | `GET /api/shows/{show}/seasons` | ContentList — season list |
 | `GET /api/shows/{show}/seasons/{season}/episodes` | ContentList — episode list |
 | `GET /api/videos?q=…` | Search — live full-text search |
-| `GET /api/random` | Quick-play random unwatched video |
+| `GET /api/home` | ContentList — shelves beside the menu |
+| `GET /api/videos/{id}/next` | Player — next episode |
+| `GET /info` | DiscoveryTask — checks a server and gets its library id and name |
+| `GET /api/random` | Quick-play random video |
 | `GET /roku/poll` | Cast queue polling (every 2 s) |
 | `GET`, `POST /roku/update` | ContentList — check for and start an update of the channel |
 | `GET /roku/connected` | Liveness check from web UI |
@@ -130,13 +133,10 @@ These are documented because they caused real bugs and are non-obvious:
 | Widgets lose focus after `popView()` | Restored node is not re-activated | Toggle `isActive` False → True on the restored node |
 | SSE events never arrive | Gzip middleware buffers the response | Register SSE routes outside the `Compress` middleware group |
 
-## mDNS Discovery
+## Finding Servers
 
-When `roku_enabled=true`, the Go server registers `_http._tcp.local.` via zeroconf so the Roku channel can discover the server address without a hardcoded IP. The channel falls back to the last-known IP if mDNS resolution fails.
+With `roku_enabled=true`, each server listens on the first free UDP port from 8089 to 8098 (`access.go`) and answers the channel's broadcast with its HTTP port. `/info` then gives a library id and name. The id is how `DiscoveryTask` recognises the saved library at a new address, or notices that another one has taken over the old address.
 
-## References
+A view that gets no answer fires `navAction` `{type: "lost"}`. `MainScene` then looks for the same library, wakes the PC once, and sets `reload` on the view when it is back. The view stack is left alone, so nobody loses their place.
 
-- Cast queue (server side): `handlers_roku.go` in the root package
-- JSON API: `handlers_api.go` in the root package
-- Deploy target: `Makefile` (`roku`, `roku-deploy`)
-- Device IP in use: `192.168.86.35`; server LAN IP: `192.168.86.26:8080`
+The server also registers `_http._tcp.local.` over mDNS for other devices; Rokus can't use it.

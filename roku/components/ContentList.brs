@@ -13,7 +13,15 @@ Sub init()
     m.updating     = False
     m.updateChecks = 0
     m.useThumbGrid = False
+    m.lost         = False    ' the PC didn't answer; load again when it's back
+    m.lostRandom   = False    ' it was a random video that was asked for
+    m.homeTask     = Invalid
+    m.homeRaw      = ""
+    m.homeRows     = []       ' videos on each shelf
+    m.inShelves    = False
 
+    m.shelves     = m.top.FindNode("shelves")
+    m.shelves.ObserveField("rowItemSelected", "onShelfSelected")
     m.list        = m.top.FindNode("list")
     m.thumbGrid   = m.top.FindNode("thumbGrid")
     m.titleLabel  = m.top.FindNode("titleLabel")
@@ -29,20 +37,44 @@ End Sub
 ' Called by MainScene after AppendChild — safe to call SetFocus here.
 Sub onActivated()
     If Not m.top.isActive Then Return
-    If m.useThumbGrid
+    If m.top.mode = "menu" Then fetchHome()
+    If m.inShelves
+        m.shelves.SetFocus(True)
+    Else If m.useThumbGrid
         m.thumbGrid.SetFocus(True)
     Else
         m.list.SetFocus(True)
     End If
+    If m.lost Then loadAgain()
 End Sub
 
-' ── Field change handlers ─────────────────────────────────────────────────────
+' ── Losing and finding the PC ─────────────────────────────────────────────────
 
-Sub onServerURLChange()
-    If m.top.mode <> "" And m.top.serverURL <> ""
+Sub onLost()
+    m.lost = True
+    m.statusLabel.text = "Can't reach your PC. Reconnecting…"
+    ' If covered by another view, onActivated tries again.
+    If m.top.isActive Then m.top.navAction = {type: "lost"}
+End Sub
+
+Sub onNotice()
+    If m.lost Then m.statusLabel.text = m.top.notice
+End Sub
+
+Sub onReload()
+    If m.lost Then loadAgain()
+End Sub
+
+Sub loadAgain()
+    m.lost = False
+    If m.lostRandom
+        playRandom()
+    Else
         loadContent()
     End If
 End Sub
+
+' ── Field change handlers ─────────────────────────────────────────────────────
 
 Sub onModeChange()
     If m.top.serverURL <> ""
@@ -137,11 +169,15 @@ End Sub
 Sub onFetchError()
     msg = m.fetchTask.errMsg
     Print "ContentList: onFetchError msg="; msg
+    If Not m.fetchTask.reached
+        onLost()
+        Return
+    End If
     If m.pendingMode = "videos" And m.top.dirID = ""
         startFetch(buildURL("flat"), "flat")
         Return
     End If
-    m.statusLabel.text = "Can't reach your PC. Press Back, then choose Reconnect to PC."
+    m.statusLabel.text = "Something went wrong on your PC. Press Back and try again."
 End Sub
 
 ' ── Menu mode ─────────────────────────────────────────────────────────────────
@@ -150,7 +186,7 @@ Sub loadMenu()
     m.titleLabel.text = "Video Manger"
     m.statusLabel.text = ""
 
-    labels = ["Recently Watched", "TV Shows", "Movies", "All Videos", "Search", "Random", "Reconnect to PC", "Enter PC Address"]
+    labels = ["Recently Watched", "TV Shows", "Movies", "All Videos", "Search", "Random", "Switch Server"]
     m.items = [
         {menuAction: "recent"},
         {menuAction: "shows"},
@@ -158,8 +194,7 @@ Sub loadMenu()
         {menuAction: "videos", videoType: ""},
         {menuAction: "search"},
         {menuAction: "random"},
-        {menuAction: "reconnect"},
-        {menuAction: "changeServer"}
+        {menuAction: "switch"}
     ]
 
     populateList(labels)
@@ -495,20 +530,24 @@ Sub handleMenuSelect(item As Object)
             params: {serverURL: serverURL}
         }
     Else If action = "random"
-        ' Fetch a random video asynchronously then play it.
-        m.statusLabel.text = "Picking a random video…"
-        m.randomTask = CreateObject("roSGNode", "HttpTask")
-        m.randomTask.url = serverURL + "/api/random"
-        m.randomTask.ObserveField("result", "onRandomResult")
-        m.randomTask.ObserveField("errMsg",  "onRandomError")
-        m.randomTask.control = "RUN"
-    Else If action = "reconnect"
-        m.top.navAction = {type: "push", comp: "Connect", params: {}}
+        playRandom()
+    Else If action = "switch"
+        m.top.navAction = {type: "push", comp: "Connect", params: {pick: True}}
     Else If action = "update"
         startUpdate()
-    Else If action = "changeServer"
-        m.top.navAction = {type: "push", comp: "ServerSetup", params: {}}
     End If
+End Sub
+
+' Fetch a random video asynchronously then play it.
+Sub playRandom()
+    m.lost = False
+    m.lostRandom = False
+    m.statusLabel.text = "Picking a random video…"
+    m.randomTask = CreateObject("roSGNode", "HttpTask")
+    m.randomTask.url = m.top.serverURL + "/api/random"
+    m.randomTask.ObserveField("result", "onRandomResult")
+    m.randomTask.ObserveField("errMsg",  "onRandomError")
+    m.randomTask.control = "RUN"
 End Sub
 
 Sub onRandomResult()
@@ -522,13 +561,101 @@ Sub onRandomResult()
 End Sub
 
 Sub onRandomError()
-    m.statusLabel.text = "Can't reach your PC. Choose Reconnect to PC."
+    If m.randomTask.reached
+        m.statusLabel.text = "There are no videos to choose from."
+        Return
+    End If
+    m.lostRandom = True
+    onLost()
+End Sub
+
+' ── Shelves beside the menu ───────────────────────────────────────────────────
+
+' Refreshed whenever the menu appears. Without an answer, or with a PC running a
+' version without them, there is just the menu.
+Sub fetchHome()
+    If m.homeTask <> Invalid Or m.top.serverURL = "" Then Return
+    m.homeTask = CreateObject("roSGNode", "HttpTask")
+    m.homeTask.url = m.top.serverURL + "/api/home"
+    m.homeTask.ObserveField("result", "onHome")
+    m.homeTask.ObserveField("errMsg", "onHomeError")
+    m.homeTask.control = "RUN"
+End Sub
+
+Sub onHomeError()
+    m.homeTask = Invalid
+End Sub
+
+Sub onHome()
+    raw = m.homeTask.result
+    m.homeTask = Invalid
+    If raw = m.homeRaw Then Return    ' leaves the highlighted card where it is
+    data = ParseJSON(raw)
+    If Type(data) <> "roAssociativeArray" Or data.shelves = Invalid Then Return
+    m.homeRaw = raw
+
+    at = m.shelves.rowItemFocused
+    root = CreateObject("roSGNode", "ContentNode")
+    m.homeRows = []
+    For Each shelf In data.shelves
+        row = root.CreateChild("ContentNode")
+        row.title = shelf.name
+        For Each v In shelf.videos
+            card = row.CreateChild("ContentNode")
+            card.title = videoTitle(v)
+            card.description = v.detail
+            card.HDGRIDPOSTERURL = thumbURL(v)
+            card.AddFields({percent: v.percent})
+        End For
+        m.homeRows.Push(shelf.videos)
+    End For
+    m.shelves.content = root
+    m.shelves.visible = (m.homeRows.Count() > 0)
+
+    If m.homeRows.Count() = 0
+        m.list.itemSize = [1740, 60]
+        If m.inShelves Then leaveShelves()
+        Return
+    End If
+    m.list.itemSize = [460, 60]
+    If m.inShelves And at <> Invalid And at.Count() = 2
+        row = at[0]
+        If row >= m.homeRows.Count() Then row = m.homeRows.Count() - 1
+        col = at[1]
+        If col >= m.homeRows[row].Count() Then col = m.homeRows[row].Count() - 1
+        m.shelves.jumpToRowItem = [row, col]
+    End If
+End Sub
+
+Sub onShelfSelected()
+    at = m.shelves.rowItemSelected
+    If at = Invalid Or at.Count() < 2 Then Return
+    If at[0] < 0 Or at[0] >= m.homeRows.Count() Then Return
+    videos = m.homeRows[at[0]]
+    If at[1] < 0 Or at[1] >= videos.Count() Then Return
+    m.top.navAction = {type: "play", videoData: videos[at[1]]}
+End Sub
+
+Sub leaveShelves()
+    m.inShelves = False
+    If m.top.isActive Then m.list.SetFocus(True)
 End Sub
 
 ' ── Key handling ──────────────────────────────────────────────────────────────
 
 Function onKeyEvent(key As String, press As Boolean) As Boolean
-    If press And key = "back"
+    If Not press Then Return False
+    If key = "right" And m.shelves.visible And Not m.inShelves
+        m.inShelves = True
+        m.shelves.SetFocus(True)
+        Return True
+    End If
+    ' The shelves keep Left to themselves except on the first card.
+    If m.inShelves And (key = "left" Or key = "back")
+        leaveShelves()
+        Return True
+    End If
+    If key = "back"
         m.top.navAction = {type: "back"}
         Return True
     End If

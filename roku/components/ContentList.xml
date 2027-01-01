@@ -17,7 +17,8 @@
 -->
 <component name="ContentList" extends="Group">
     <interface>
-        <field id="serverURL"    type="string"       value=""  onChange="onServerURLChange" />
+        <!-- Set before mode, which starts loading -->
+        <field id="serverURL"    type="string"       value="" />
         <field id="mode"         type="string"       value=""  onChange="onModeChange" />
         <field id="showName"     type="string"       value="" />
         <field id="seasonNumber" type="integer"      value="0" />
@@ -26,6 +27,9 @@
         <field id="folderPath"   type="string"       value="" />
         <field id="folderLabel"  type="string"       value="" />
         <field id="navAction"    type="assocarray"   alwaysNotify="true" />
+        <!-- See "lost" in MainScene.xml -->
+        <field id="notice"       type="string"       alwaysNotify="true" onChange="onNotice" />
+        <field id="reload"       type="boolean"      alwaysNotify="true" onChange="onReload" />
         <field id="isActive"    type="boolean"      value="false" onChange="onActivated" />
     </interface>
 
@@ -77,5 +81,21 @@
             visible="false"
             focusBitmapUri=""
             focusFootprintBitmapUri="" />
+
+        <!-- Beside the menu: Continue Watching and Recently Added -->
+        <RowList
+            id="shelves"
+            translation="[600, 200]"
+            itemComponentName="HomeCard"
+            numRows="2"
+            itemSize="[1230, 240]"
+            itemSpacing="[0, 90]"
+            rowItemSize="[[290, 240]]"
+            rowItemSpacing="[[20, 0]]"
+            showRowLabel="[true]"
+            rowLabelOffset="[[0, 16]]"
+            rowFocusAnimationStyle="floatingFocus"
+            drawFocusFeedback="false"
+            visible="false" />
     </children>
 </component>

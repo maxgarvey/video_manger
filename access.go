@@ -11,13 +11,16 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 )
 
-// discoveryPort is the UDP port the Roku broadcasts to. Keep in sync with
+// The Roku broadcasts to discoveryPorts UDP ports from discoveryPort on, so that
+// several servers on one computer can each have their own. Keep in sync with
 // roku/components/DiscoveryTask.brs.
 const (
 	discoveryPort  = 8089
+	discoveryPorts = 10
 	discoveryQuery = "VIDEO_MANGER_DISCOVER"
 )
 
@@ -48,7 +51,7 @@ var viewerWrite = regexp.MustCompile(`^/videos/(\d+/(progress|watched|rating)|ba
 
 // rokuRead matches everything the Roku channel fetches.
 var rokuRead = regexp.MustCompile(`^/(info|roku/(poll|update)|video/\d+|hls/.+|videos/\d+/(thumbnail|subs/[^/]+)|` +
-	`api/(videos|browse|random|shows|tags|recently-watched)(/.*)?)$`)
+	`api/(videos|browse|home|random|shows|tags|recently-watched)(/.*)?)$`)
 
 func isRead(r *http.Request) bool { return r.Method == http.MethodGet || r.Method == http.MethodHead }
 
@@ -121,7 +124,7 @@ func (s *server) rokuAllowed(r *http.Request) bool {
 // startDiscovery answers Roku broadcasts until ctx is cancelled. The Roku takes
 // the address from the reply packet, so only the port needs to be sent.
 func startDiscovery(ctx context.Context, httpPort string, sharing func() bool) {
-	conn, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", discoveryPort))
+	conn, err := listenDiscovery()
 	if err != nil {
 		slog.Warn("Roku discovery unavailable", "err", err)
 		return
@@ -145,6 +148,50 @@ func startDiscovery(ctx context.Context, httpPort string, sharing func() bool) {
 			conn.WriteTo(reply, from) //nolint:errcheck
 		}
 	}
+}
+
+// listenDiscovery takes the first discovery port no other server is using.
+func listenDiscovery() (conn net.PacketConn, err error) {
+	for i := range discoveryPorts {
+		if conn, err = net.ListenPacket("udp4", fmt.Sprintf(":%d", discoveryPort+i)); err == nil {
+			return conn, nil
+		}
+	}
+	return nil, err
+}
+
+// libraryID identifies this library to the Roku, which may find several servers
+// and whose address for one may come to belong to another.
+func (s *server) libraryID(ctx context.Context) string {
+	s.libraryIDMu.Lock()
+	defer s.libraryIDMu.Unlock()
+	id, _ := s.store.GetSetting(ctx, "library_id")
+	if id == "" {
+		id = newToken()
+		if err := s.store.SaveSettings(ctx, map[string]string{"library_id": id}); err != nil {
+			slog.Warn("save library id", "err", err)
+			return ""
+		}
+	}
+	return id
+}
+
+// libraryName tells libraries apart for people, e.g. "Movies, Shows".
+func (s *server) libraryName(ctx context.Context) string {
+	dirs, _ := s.store.ListDirectories(ctx)
+	var names []string
+	for _, d := range dirs {
+		if n := folderLabel(d.Path); !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	switch {
+	case len(names) == 0:
+		return "Empty library"
+	case len(names) > 3:
+		return fmt.Sprintf("%s and %d more", strings.Join(names[:3], ", "), len(names)-3)
+	}
+	return strings.Join(names, ", ")
 }
 
 // wakeMACs lists hardware addresses the Roku can send a wake-up packet to.

@@ -23,6 +23,7 @@ Sub init()
     m.items       = []
     m.fetchTask   = Invalid
     m.gridFocused = False
+    m.lost        = False    ' the PC didn't answer; search again when it's back
 
     m.thumbGrid.ObserveField("itemSelected",    "onItemSelected")
     m.keyboard.ObserveField("text",             "onTextChange")
@@ -38,6 +39,15 @@ Sub onActivated()
     Else
         m.keyboard.SetFocus(True)
     End If
+    If m.lost Then doSearch()
+End Sub
+
+Sub onNotice()
+    If m.lost Then m.statusLabel.text = m.top.notice
+End Sub
+
+Sub onReload()
+    If m.lost Then doSearch()
 End Sub
 
 ' ── Key handling ──────────────────────────────────────────────────────────────
@@ -118,6 +128,7 @@ Sub onTextChange()
             m.fetchTask.control = "STOP"
             m.fetchTask = Invalid
         End If
+        m.lost = False
         m.statusLabel.text = ""
         hideResults()
         Return
@@ -139,6 +150,7 @@ Sub doSearch()
     If query = Invalid Then query = ""
     query = query.Trim()
     If query = "" Then Return
+    m.lost = False
 
     ' Cancel any in-flight fetch.
     If m.fetchTask <> Invalid
@@ -193,8 +205,14 @@ End Sub
 
 Sub onFetchError()
     Print "Search: "; m.fetchTask.errMsg
-    m.statusLabel.text = "Can't reach your PC. Press Play to search again."
     hideResults()
+    If m.fetchTask.reached
+        m.statusLabel.text = "Something went wrong on your PC. Press Play to search again."
+        Return
+    End If
+    m.lost = True
+    m.statusLabel.text = "Can't reach your PC. Reconnecting…"
+    If m.top.isActive Then m.top.navAction = {type: "lost"}
 End Sub
 
 Sub hideResults()

@@ -17,7 +17,8 @@ browser-based media library — no external media players, no cloud, no fuss.
    movie folder when asked. It isn't code-signed, so SmartScreen will warn:
    choose *More info → Run anyway*.
 2. Sideload the Roku channel (`make roku-deploy`, see [roku/README.md](roku/README.md)).
-3. Open the channel. It finds the PC by itself.
+3. Open the channel. It finds the PC by itself, or lists the libraries if
+   several are running.
 
 The app stays in the system tray, starts when you sign in and keeps the PC
 awake; both can be switched off from the tray icon. To keep the library to that

@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
   Connect.xml
-  Start screen: finds the PC automatically and moves on to the menu.
-  Offers retry and manual entry when nothing is found.
+  Start screen: finds the PC automatically and moves on to the menu. Lists the
+  servers when there is a choice; offers manual entry when nothing is found.
 -->
 <component name="Connect" extends="Group">
     <interface>
         <field id="serverURL"  type="string" value="" />
         <field id="serverMACs" type="string" value="" />
+        <field id="serverID"   type="string" value="" />
+        <field id="pick"       type="boolean" value="false" />
         <field id="navAction"  type="assocarray" alwaysNotify="true" />
         <field id="isActive"   type="boolean" value="false" onChange="onActivated" />
     </interface>
@@ -23,9 +25,19 @@
             font="font:MediumSystemFont" color="0xCCCCCCFF" text="" />
         <Label
             id="hint"
-            translation="[260, 700]" width="1400" horizAlign="center"
-            font="font:SmallSystemFont" color="0x888888FF"
-            text="OK  try again      *  type the address      BACK  exit"
+            translation="[260, 940]" width="1400" horizAlign="center"
+            font="font:SmallSystemFont" color="0xAAAAAAFF" text="" />
+        <LabelList
+            id="servers"
+            translation="[260, 580]"
+            itemSize="[1400, 60]"
+            itemSpacing="[0, 4]"
+            numRows="5"
+            focusedColor="0xFFFFFFFF"
+            color="0xCCCCCCFF"
+            focusBitmapUri="pkg:/images/focus.png"
+            focusFootprintBitmapUri=""
             visible="false" />
+        <Timer id="retryTimer" duration="10" />
     </children>
 </component>

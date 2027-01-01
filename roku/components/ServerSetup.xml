@@ -51,7 +51,7 @@
             id="keyboard"
             translation="[340, 210]" />
 
-        <!-- Error / status message (shown when validation fails) -->
+        <!-- Progress, or what was wrong with the address -->
         <Label
             id="errorLabel"
             translation="[340, 620]"
@@ -66,6 +66,6 @@
             translation="[340, 660]"
             font="font:SmallSystemFont"
             color="0x888888FF"
-            text="▶  PLAY = connect     ←  BACK = exit" />
+            text="▶  PLAY = connect     ←  BACK = go back" />
     </children>
 </component>

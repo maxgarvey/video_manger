@@ -8,6 +8,7 @@
     url     – full request URL
     method  – "GET" (default) or "POST"
     body    – request body for POST (url-encoded string)
+    timeout – seconds to wait for the answer
 
   Result fields (observe these; they are set when the task finishes):
     result  – parsed JSON value (assocarray or array) for GET; Invalid on error
@@ -19,9 +20,12 @@
         <field id="url"    type="string"  value="" />
         <field id="method" type="string"  value="GET" />
         <field id="body"   type="string"  value="" />
+        <field id="timeout" type="integer" value="10" />
 
         <field id="result" type="string"  value="" />
         <field id="status" type="integer" value="0" />
+        <!-- False if the PC never answered; set before errMsg -->
+        <field id="reached" type="boolean" value="false" />
         <field id="errMsg" type="string"  value="" />
     </interface>
 

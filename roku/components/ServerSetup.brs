@@ -11,7 +11,7 @@
 Sub init()
     m.errorLabel = m.top.FindNode("errorLabel")
     m.keyboard   = m.top.FindNode("keyboard")
-
+    m.task       = Invalid
 End Sub
 
 ' Called by MainScene after AppendChild — safe to call SetFocus here.
@@ -28,7 +28,7 @@ End Sub
 '
 ' The Keyboard node consumes D-pad and OK for character input.  We catch PLAY
 ' (the remote's play button) for form submission since OK is taken by the widget.
-' BACK exits the channel (nowhere else to go on first run).
+' BACK returns to the previous screen.
 
 Function onKeyEvent(key As String, press As Boolean) As Boolean
     If Not press Then Return False
@@ -49,28 +49,40 @@ End Function
 ' ── Validation ────────────────────────────────────────────────────────────────
 
 Sub validateAndSave(serverURL As String)
+    If m.task <> Invalid Then Return    ' still checking
     serverURL = serverURL.Trim()
-
-    If serverURL = "" Or serverURL = Invalid
-        showError("Please enter a server URL.")
+    If serverURL = ""
+        showError("Please enter an address.")
         Return
     End If
-
-    urlLower = LCase(serverURL)
-    If Left(urlLower, 7) <> "http://" And Left(urlLower, 8) <> "https://"
-        showError("URL must start with http:// or https://")
-        Return
-    End If
-
+    If Instr(1, serverURL, "://") = 0 Then serverURL = "http://" + serverURL
     ' Strip trailing slash for consistency.
-    If Right(serverURL, 1) = "/"
-        serverURL = Left(serverURL, Len(serverURL) - 1)
-    End If
+    If Right(serverURL, 1) = "/" Then serverURL = Left(serverURL, Len(serverURL) - 1)
 
-    ' Signal MainScene to persist the URL and navigate to the main menu.
-    m.top.navAction = {type: "serverSaved", serverURL: serverURL}
+    ' Keep the address that works until this one has been seen to.
+    m.errorLabel.color = "0xCCCCCCFF"
+    m.errorLabel.text  = "Checking…"
+    m.task = CreateObject("roSGNode", "DiscoveryTask")
+    m.task.mode     = "check"
+    m.task.savedURL = serverURL
+    m.task.ObserveField("url",    "onFound")
+    m.task.ObserveField("failed", "onFailed")
+    m.task.control = "RUN"
+End Sub
+
+Sub onFound()
+    task = m.task
+    m.task = Invalid
+    If Not m.top.isActive Then Return    ' the viewer went back meanwhile
+    m.top.navAction = {type: "serverSaved", serverURL: task.url, serverMACs: task.macs, serverID: task.serverID}
+End Sub
+
+Sub onFailed()
+    m.task = Invalid
+    showError("No Video Manger answered there. Check the address, including the number after the colon, and that it's running.")
 End Sub
 
 Sub showError(msg As String)
-    m.errorLabel.text = msg
+    m.errorLabel.color = "0xFF6666FF"
+    m.errorLabel.text  = msg
 End Sub
