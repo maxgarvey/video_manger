@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/maxgarvey/video_manger/metadata"
 	"github.com/maxgarvey/video_manger/store"
-	"github.com/maxgarvey/video_manger/transcode"
 )
 
 // retryBusy retries fn up to 3 times when SQLite returns SQLITE_BUSY,
@@ -339,25 +337,7 @@ func (s *server) fillDetails(v store.Video) {
 		}
 	}
 	if v.ThumbnailPath == "" {
-		thumbPath := strings.TrimSuffix(path, filepath.Ext(path)) + "_thumb.jpg"
-		if _, err := os.Stat(thumbPath); os.IsNotExist(err) {
-			position := 0.1 + rand.Float64()*0.8
-			if err := transcode.GenerateThumbnail(path, thumbPath, position); err != nil {
-				slog.Debug("auto thumbnail generation failed", "path", path, "err", err)
-			} else {
-				if err := retryBusy(func() error {
-					return s.store.UpdateVideoThumbnail(context.Background(), v.ID, thumbPath)
-				}); err != nil {
-					slog.Warn("update thumbnail path failed", "videoID", v.ID, "err", err)
-				}
-			}
-		} else if err == nil {
-			if err := retryBusy(func() error {
-				return s.store.UpdateVideoThumbnail(context.Background(), v.ID, thumbPath)
-			}); err != nil {
-				slog.Warn("update existing thumbnail path failed", "videoID", v.ID, "err", err)
-			}
-		}
+		s.fillThumbnail(v)
 	}
 }
 

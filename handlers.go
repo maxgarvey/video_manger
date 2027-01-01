@@ -275,6 +275,7 @@ func (s *server) deleteVideoAndRefresh(w http.ResponseWriter, r *http.Request, i
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.removeThumbnail(id)
 	if err := s.store.PruneOrphanTags(r.Context()); err != nil {
 		slog.Warn("prune orphan tags failed", "err", err)
 	}

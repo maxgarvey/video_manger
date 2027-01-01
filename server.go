@@ -85,6 +85,7 @@ type server struct {
 	media      mediaCache
 	cacheDir   string       // extracted subtitles; "" disables extraction
 	subLocks   sync.Map     // video ID → chan struct{} (one extraction at a time)
+	thumbDir   string       // see thumbnails.go
 	lastStream atomic.Int64 // unix time of the last playback request
 
 	sharing     sharing // server mode; see sharing.go

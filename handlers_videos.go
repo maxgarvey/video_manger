@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html"
 	"log/slog"
-	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
@@ -634,10 +633,10 @@ func moveFile(src, dst string) (crossDevice bool, err error) {
 	return true, nil
 }
 
-// moveVideoThumbnail moves video's thumbnail file to destDirPath and updates
-// the DB. Best-effort: logs on failure but does not abort.
+// moveVideoThumbnail moves a thumbnail kept beside its video to destDirPath and
+// updates the DB. Best-effort: logs on failure but does not abort.
 func (s *server) moveVideoThumbnail(ctx context.Context, video store.Video, destDirPath string) {
-	if video.ThumbnailPath == "" {
+	if video.ThumbnailPath == "" || ownThumb.MatchString(video.ThumbnailPath) {
 		return
 	}
 	thumbDst := filepath.Join(destDirPath, filepath.Base(video.ThumbnailPath))
@@ -1001,46 +1000,6 @@ func (s *server) handleSharePanel(w http.ResponseWriter, r *http.Request) {
 
 // ── Duplicates / utility ──────────────────────────────────────────────────────
 
-// dupGroup holds a set of videos that appear to be duplicates (same filename + size).
-type dupGroup struct {
-	Filename string
-	SizeMB   string
-	Videos   []store.Video
-}
-
-func (s *server) handleListDuplicates(w http.ResponseWriter, r *http.Request) {
-	videos, err := s.store.ListVideos(r.Context())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	type key struct {
-		name string
-		size int64
-	}
-	buckets := map[key][]store.Video{}
-	for _, v := range videos {
-		info, err := os.Stat(v.FilePath())
-		if err != nil {
-			continue // file missing from disk; skip
-		}
-		k := key{v.Filename, info.Size()}
-		buckets[k] = append(buckets[k], v)
-	}
-
-	var groups []dupGroup
-	for k, vs := range buckets {
-		if len(vs) < 2 {
-			continue
-		}
-		sizeMB := fmt.Sprintf("%.1f MB", float64(k.size)/(1024*1024))
-		groups = append(groups, dupGroup{Filename: k.name, SizeMB: sizeMB, Videos: vs})
-	}
-
-	render(w, "duplicates.html", groups)
-}
-
 func (s *server) handleNextUnwatched(w http.ResponseWriter, r *http.Request) {
 	tagID, _ := strconv.ParseInt(r.URL.Query().Get("tag_id"), 10, 64)
 	q := r.URL.Query().Get("q")
@@ -1131,47 +1090,4 @@ func (s *server) handleQuickLabelSubmit(w http.ResponseWriter, r *http.Request) 
 	}
 	w.Header().Set("HX-Trigger", fmt.Sprintf(`{"videoLabelled":{"id":%d}}`, video.ID))
 	w.WriteHeader(http.StatusOK)
-}
-
-func (s *server) handleGenerateThumbnail(w http.ResponseWriter, r *http.Request) {
-	video, ok := s.videoOrError(w, r)
-	if !ok {
-		return
-	}
-
-	// Use random position between 10% and 90% if not specified
-	position := 0.1 + rand.Float64()*0.8 // 0.1 to 0.9
-
-	if posStr := r.URL.Query().Get("position"); posStr != "" {
-		if p, err := strconv.ParseFloat(posStr, 64); err == nil && p >= 0 && p <= 1 {
-			position = p
-		}
-	}
-
-	thumbPath := filepath.Join(
-		filepath.Dir(video.FilePath()),
-		strings.TrimSuffix(video.Filename, filepath.Ext(video.Filename))+"_thumb.jpg",
-	)
-	if err := transcode.GenerateThumbnail(video.FilePath(), thumbPath, position); err != nil {
-		slog.Warn("generate thumbnail failed", "path", video.FilePath(), "err", err)
-		http.Error(w, "failed to generate thumbnail", http.StatusInternalServerError)
-		return
-	}
-	if err := s.store.UpdateVideoThumbnail(r.Context(), video.ID, thumbPath); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-}
-
-func (s *server) handleServeThumbnail(w http.ResponseWriter, r *http.Request) {
-	video, ok := s.videoOrError(w, r)
-	if !ok {
-		return
-	}
-	if video.ThumbnailPath == "" {
-		http.Error(w, "no thumbnail", http.StatusNotFound)
-		return
-	}
-	http.ServeFile(w, r, video.ThumbnailPath)
 }

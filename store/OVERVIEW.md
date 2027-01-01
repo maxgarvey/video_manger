@@ -43,7 +43,7 @@ The central model. Key fields:
 | `VideoType` | string | One of the `VideoTypes` constants |
 | `Rating` | int | 0 = unrated |
 | `SeasonNumber`, `EpisodeNumber` | int | TV episode coordinates |
-| `ThumbnailPath` | string | Absolute path to JPEG thumbnail |
+| `ThumbnailPath` | string | JPEG thumbnail: a name in the thumbnail folder beside the database, or the full path of one beside the video |
 | `DurationS` | float64 | Duration in seconds |
 | `ColorLabel` | string | UI color badge |
 | `Watched` | bool | Finished (95 % or marked by hand), not merely started |

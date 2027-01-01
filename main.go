@@ -214,6 +214,8 @@ func main() {
 
 	// Temporary segments and extracted subtitles live beside the database.
 	srv.cacheDir = filepath.Join(dbDir, "cache")
+	srv.thumbDir = thumbnailDir(*dbPath)
+	srv.pruneThumbnails(context.Background())
 	if _, err := exec.LookPath("ffmpeg"); err == nil {
 		if mgr, err := hls.NewManager(filepath.Join(srv.cacheDir, "hls-"+*httpPort)); err != nil {
 			slog.Warn("video conversion unavailable", "err", err)

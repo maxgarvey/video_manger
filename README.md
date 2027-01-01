@@ -58,10 +58,10 @@ Point it at a folder. Open a browser. Watch your videos.
 - **Trimming** — clip a time range out of any video (stream copy, no re-encode); metadata and tags are copied to the new file
 - **Watermark removal** — paint a solid box over a logo region (ffmpeg delogo/drawbox)
 - **USB export** — one-click H.264/AAC MP4 optimised for USB stick playback
-- **File management** — move/bulk-move between directories (SSE progress), rename files and folders, drag-drop upload import, duplicate detection (same name + size)
+- **File management** — move/bulk-move between directories (SSE progress), rename files and folders, drag-drop upload import, duplicate detection (same size and contents, whatever the name)
 - **Subtitles** — sidecar `.srt` files served as WebVTT automatically
 - **Sidecar JSON** — `film.json` next to `film.mp4` pre-populates title, fields, and tags on sync
-- **Thumbnails** — auto-generated at a random seek point via ffmpeg on sync; regenerate button per video
+- **Thumbnails** — auto-generated at a random seek point via ffmpeg on sync and kept in `<database name>_thumbnails` beside the database; regenerate button per video; a `<video name>_thumb.jpg` beside a video is used instead
 - **Color & audio tools** — draggable floating widgets with brightness/contrast/saturation/hue/sepia sliders plus 10 colour presets (Vivid, VHS, Noir, Film, …) and 9 audio EQ presets (Bass Boost, Classical, Cinematic, …); save unlimited custom presets to localStorage
 - **yt-dlp integration** — paste one or more URLs, download directly into the library with live SSE progress; metadata from `.info.json` is written into the file
 - **Roku channel** — browse folders and shows/seasons/episodes with thumbnail grids, live search-as-you-type, info overlay with like/fav buttons, streams over LAN (`roku/`)
