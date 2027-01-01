@@ -177,40 +177,54 @@ func (s *SQLiteStore) RenameDirectory(ctx context.Context, id int64, newPath str
 // --- Videos (raw SQL — directory_id is nullable, so no sqlc JOIN queries) ---
 
 // videoCols is the SELECT column list shared by every query that returns full
-// Video rows, including the eight correlated tag subqueries. The subqueries
-// alias video_tags as vtx so the block also works in queries whose outer FROM
-// joins video_tags (as vt). Queries using it must provide `FROM videos v` and
-// `LEFT JOIN watch_history wh`.
+// Video rows; scanVideoRow reads it. Show, genre, actors and so on are tags like
+// "show:Firefly", fetched together because a subquery for each took most of the
+// time of listing a library. The subquery aliases video_tags as vtx so the block
+// also works in queries whose outer FROM joins video_tags (as vt). Queries using
+// it must provide `FROM videos v` and `LEFT JOIN watch_history wh`.
 const videoCols = `v.id, v.filename, v.directory_id, v.directory_path,
 	       COALESCE((SELECT d.path FROM directories d WHERE d.id=v.directory_id), '') AS root_path,
-	       v.display_name,
-	       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-	        FROM tags t JOIN video_tags vtx ON t.id=vtx.tag_id
-	        WHERE vtx.video_id=v.id AND t.name LIKE 'show:%' LIMIT 1) AS show_name,
-	       v.rating, v.original_filename,
-	       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-	        FROM tags t JOIN video_tags vtx ON t.id=vtx.tag_id
-	        WHERE vtx.video_id=v.id AND t.name LIKE 'genre:%' LIMIT 1) AS genre,
-	       v.season_number,
-	       v.episode_number,
-	       v.episode_title,
-	       (SELECT GROUP_CONCAT(SUBSTR(t.name, INSTR(t.name,':')+1), ', ')
-	        FROM tags t JOIN video_tags vtx ON t.id=vtx.tag_id
-	        WHERE vtx.video_id=v.id AND t.name LIKE 'actor:%') AS actors,
-	       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-	        FROM tags t JOIN video_tags vtx ON t.id=vtx.tag_id
-	        WHERE vtx.video_id=v.id AND t.name LIKE 'studio:%' LIMIT 1) AS studio,
-	       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-	        FROM tags t JOIN video_tags vtx ON t.id=vtx.tag_id
-	        WHERE vtx.video_id=v.id AND t.name LIKE 'channel:%' LIMIT 1) AS channel,
-	       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-	        FROM tags t JOIN video_tags vtx ON t.id=vtx.tag_id
-	        WHERE vtx.video_id=v.id AND t.name LIKE 'type:%' LIMIT 1) AS video_type,
-	       (SELECT SUBSTR(t.name, INSTR(t.name,':')+1)
-	        FROM tags t JOIN video_tags vtx ON t.id=vtx.tag_id
-	        WHERE vtx.video_id=v.id AND t.name LIKE 'color:%' LIMIT 1) AS color_label,
+	       v.display_name, v.rating, v.original_filename,
+	       v.season_number, v.episode_number, v.episode_title,
+	       (SELECT GROUP_CONCAT(t.name, char(31))
+	        FROM video_tags vtx JOIN tags t ON t.id=vtx.tag_id
+	        WHERE vtx.video_id=v.id) AS tag_names,
 	       v.thumbnail_path, v.duration_s, v.air_date,
 	       wh.watched_at, v.watched`
+
+// setTagFields fills the fields of v that are stored as tags. names is the
+// tag_names column of videoCols.
+func setTagFields(v *Video, names string) {
+	var actors []string
+	first := func(field *string, value string) {
+		if *field == "" {
+			*field = value
+		}
+	}
+	for name := range strings.SplitSeq(names, "\x1f") {
+		kind, value, ok := strings.Cut(name, ":")
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(kind) {
+		case "show":
+			first(&v.ShowName, value)
+		case "genre":
+			first(&v.Genre, value)
+		case "actor":
+			actors = append(actors, value)
+		case "studio":
+			first(&v.Studio, value)
+		case "channel":
+			first(&v.Channel, value)
+		case "type":
+			first(&v.VideoType, value)
+		case "color":
+			first(&v.ColorLabel, value)
+		}
+	}
+	v.Actors = strings.Join(actors, ", ")
+}
 
 func (s *SQLiteStore) UpsertVideo(ctx context.Context, dirID int64, dirPath string, filename string) (Video, error) {
 	// RETURNING can't reuse videoCols (no v./wh. aliases are available in
@@ -778,12 +792,11 @@ type rowScanner interface {
 func scanVideoRow(row rowScanner, extra ...any) (Video, error) {
 	var v Video
 	var dirID sql.NullInt64
-	var showName, genre, actors, studio, channel, videoType, colorLabel, thumbnailPath, watchedAt, airDate sql.NullString
+	var tagNames, thumbnailPath, watchedAt, airDate sql.NullString
 	var watched int
 	dest := []any{
-		&v.ID, &v.Filename, &dirID, &v.DirectoryPath, &v.RootPath, &v.DisplayName, &showName, &v.Rating, &v.OriginalFilename,
-		&genre, &v.SeasonNumber, &v.EpisodeNumber, &v.EpisodeTitle, &actors, &studio, &channel, &videoType,
-		&colorLabel,
+		&v.ID, &v.Filename, &dirID, &v.DirectoryPath, &v.RootPath, &v.DisplayName, &v.Rating, &v.OriginalFilename,
+		&v.SeasonNumber, &v.EpisodeNumber, &v.EpisodeTitle, &tagNames,
 		&thumbnailPath, &v.DurationS, &airDate,
 		&watchedAt, &watched,
 	}
@@ -794,13 +807,7 @@ func scanVideoRow(row rowScanner, extra ...any) (Video, error) {
 	if dirID.Valid {
 		v.DirectoryID = dirID.Int64
 	}
-	v.ShowName = showName.String
-	v.Genre = genre.String
-	v.Actors = actors.String
-	v.Studio = studio.String
-	v.Channel = channel.String
-	v.VideoType = videoType.String
-	v.ColorLabel = colorLabel.String
+	setTagFields(&v, tagNames.String)
 	v.ThumbnailPath = thumbnailPath.String
 	v.AirDate = airDate.String
 	if watchedAt.Valid {
