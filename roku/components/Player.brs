@@ -98,6 +98,10 @@ Sub init()
     m.lost          = False  ' the PC didn't answer; try again when it's back
     m.rechecked     = False  ' asked the PC again since playback last failed
     m.lastPosition  = 0      ' the video's own position is 0 after a failure
+    m.failed        = False  ' playback failed; "finished" follows and means nothing
+    m.stalled       = 0      ' seconds spent buffering without a break
+    m.pingTask      = Invalid
+    m.STALL_CHECK_EVERY = 15
 
     m.seekTarget    = -1     ' where a seek being made will land, -1 = none
     m.seekDelta     = 0
@@ -260,6 +264,8 @@ Sub onPlaybackPlan()
     End For
     If tracks.Count() > 0 Then content.subtitleTracks = tracks
 
+    m.failed = False
+    m.stalled = 0
     m.video.content = content
     m.video.control = "play"
     applyTextSubtitle()
@@ -554,6 +560,34 @@ Sub onTick()
     If m.video.position <> Invalid And m.video.position > 0 Then m.lastPosition = m.video.position
     If m.overlayVisible Then updateOverlayPosition()
     updateNextCard()
+    watchForStall()
+End Sub
+
+' The Roku keeps trying a PC that has gone away for minutes before it reports an
+' error, so ask the PC whether it is still there. Converting can be slow, so
+' nothing is interrupted while it answers.
+Sub watchForStall()
+    If m.video.state <> "buffering"
+        m.stalled = 0
+        Return
+    End If
+    m.stalled = m.stalled + 1
+    If m.stalled Mod m.STALL_CHECK_EVERY <> 0 Then Return
+    m.pingTask = CreateObject("roSGNode", "HttpTask")
+    m.pingTask.url = m.serverURL + "/info"
+    m.pingTask.ObserveField("errMsg", "onPingError")
+    m.pingTask.control = "RUN"
+End Sub
+
+Sub onPingError()
+    If m.pingTask.reached Or m.stalled = 0 Or m.failed Or m.top.closing Then Return
+    m.failed = True
+    Print "Player: the PC stopped answering"
+    endSeek()
+    hideOverlay()
+    m.nextCard.visible = False
+    m.tickTimer.control = "stop"
+    reloadAtCurrentPosition()
 End Sub
 
 ' Makes the next stream start where this one got to.
@@ -620,7 +654,7 @@ Sub onVideoState()
         End If
     End If
 
-    If state = "finished"
+    If state = "finished" And Not m.failed
         m.progressTimer.control = "stop"
         m.tickTimer.control = "stop"
         endSeek()
@@ -630,6 +664,7 @@ Sub onVideoState()
         onEpisodeEnd()
 
     Else If state = "error"
+        m.failed = True
         Print "Player: error id="; m.videoID.ToStr(); " code="; m.video.errorCode; " "; m.video.errorMsg
         m.progressTimer.control = "stop"
         m.tickTimer.control = "stop"
